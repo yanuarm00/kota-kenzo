@@ -10,7 +10,8 @@
 - **Road, Sidewalk, Park & Water Materials** — 100% procedurally generated in-engine (`src/facades.ts`, `src/reflections.ts`), licensed CC0 / MIT.
 - **Vehicles** (Red Hatchback/Crossover, Indonesian Scooter/Motor Bebek, Surabaya Angkot LYN C) — 100% procedural Three.js geometry (`src/vehicles.ts`), licensed CC0 / MIT.
 - **Player Character** (Kenzo, realistic-proportioned kid-friendly character) — 100% procedural Three.js geometry & canvas face texture (`src/character.ts`), licensed CC0 / MIT.
-- **Tugu Pahlawan Landmark** — 100% procedural Three.js geometry (`src/surabayaWorld.ts`), licensed CC0 / MIT.
+- **Surabaya Landmarks** (Tugu Pahlawan & Plaza, Museum 10 Nopember, Gedung Siola, Hotel Majapahit) — 100% procedural Three.js geometry (`src/landmarks.ts`), licensed CC0 / MIT.
+- **Intersections, Traffic Lights & NPC Traffic** — 100% procedural Three.js geometry (`src/traffic.ts`), licensed CC0 / MIT.
 - **Sound Effects** — 100% procedural Web Audio API synthesis (`src/audio.ts`), licensed CC0 / MIT.
 
 ## Open-Source Libraries

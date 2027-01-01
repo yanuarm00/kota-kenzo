@@ -186,12 +186,60 @@ export class ArcadeVehicle {
     roofCap.castShadow = true;
     this.chassis.add(roofCap);
 
-    // Side C-pillars & B-pillars
+    // Side C-pillars, A-pillars, B-pillars & door handles (model-procedural-3d-cars panel detailing)
     for (const sx of [-0.75, 0.75]) {
       const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.50, 0.14), darkTrim);
       bPillar.position.set(sx, 1.20, -0.10);
       this.chassis.add(bPillar);
+      const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.54, 0.24), paint);
+      cPillar.position.set(sx, 1.20, -1.16);
+      cPillar.rotation.x = 0.52;
+      this.chassis.add(cPillar);
+      const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.54, 0.10), paint);
+      aPillar.position.set(sx, 1.20, 0.78);
+      aPillar.rotation.x = -0.68;
+      this.chassis.add(aPillar);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.48), chrome);
+      rail.position.set(sx * 0.86, 1.54, -0.22);
+      this.chassis.add(rail);
+      for (const hz of [0.36, -0.52]) {
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.16), chrome);
+        handle.position.set(sx * 1.22, 0.82, hz);
+        this.chassis.add(handle);
+      }
     }
+
+    // Rear hatch spoiler + third brake light + shark-fin antenna
+    const spoiler = new THREE.Mesh(new RoundedBoxGeometry(1.48, 0.07, 0.24, 2, 0.02), paint);
+    spoiler.position.set(0, 1.48, -1.08);
+    spoiler.rotation.x = 0.12;
+    this.chassis.add(spoiler);
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 4), darkTrim);
+    fin.position.set(0, 1.58, -0.78);
+    fin.rotation.x = -0.45;
+    this.chassis.add(fin);
+
+    // Sculpted wheel-arch flares around all 4 wheels + dark wheel wells
+    for (const [ax, az] of [[-0.88, 1.32], [0.88, 1.32], [-0.88, -1.30], [0.88, -1.30]]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.055, 8, 16, Math.PI), darkTrim);
+      arch.rotation.y = Math.PI / 2;
+      arch.position.set(ax, 0.36, az);
+      this.chassis.add(arch);
+    }
+
+    // Rear dark diffuser + twin chrome exhaust tips + recessed taillight housing bar
+    const diffuser = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.16, 0.12, 1, 0.03), darkTrim);
+    diffuser.position.set(0, 0.26, -2.14);
+    this.chassis.add(diffuser);
+    for (const ex of [-0.52, 0.52]) {
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 10), chrome);
+      exhaust.rotation.x = Math.PI / 2;
+      exhaust.position.set(ex, 0.26, -2.20);
+      this.chassis.add(exhaust);
+    }
+    const tailHousing = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.19, 0.06), darkTrim);
+    tailHousing.position.set(0, 0.76, -2.14);
+    this.chassis.add(tailHousing);
 
     // Lower bumpers & side skirts
     const frontBumper = new THREE.Mesh(new RoundedBoxGeometry(1.86, 0.24, 0.26, 2, 0.06), darkTrim);
@@ -237,9 +285,12 @@ export class ArcadeVehicle {
       hl.position.set(lx, 0.68, 2.16);
       this.chassis.add(hl);
 
-      const tl = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.14, 0.10, 1, 0.03), tailMat);
-      tl.position.set(lx, 0.76, -2.16);
+      const tl = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.13, 0.08, 1, 0.02), tailMat);
+      tl.position.set(lx, 0.76, -2.18);
       this.chassis.add(tl);
+      const rev = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.09), chrome);
+      rev.position.set(lx * 0.68, 0.72, -2.18);
+      this.chassis.add(rev);
     }
 
     // License plates
