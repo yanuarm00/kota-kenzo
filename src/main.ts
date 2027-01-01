@@ -7,7 +7,7 @@ import { ArcadeVehicle } from './vehicles';
 import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { sfx } from './audio';
-import { createPostProcessing } from './postprocessing';
+import { createPostProcessing, type GraphicsQuality } from './postprocessing';
 
 // Renderer: WebGLRenderer with capped pixel ratio for smooth tablet performance
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -75,6 +75,41 @@ cloudSpecs.forEach(([x, y, z, sx, sy, sz], i) => {
 cloudGroup.add(cloudInst);
 scene.add(cloudGroup);
 
+// Night sky group: friendly glowing blocky moon + starfield (visible in Malam mode)
+const nightSkyGroup = new THREE.Group();
+const moonMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(6.5, 6.5, 6.5),
+  new THREE.MeshStandardMaterial({
+    color: 0xfff8d6,
+    emissive: new THREE.Color(0xffe99e),
+    emissiveIntensity: 1.8,
+    roughness: 0.4,
+  })
+);
+moonMesh.position.set(-46, 52, -62);
+moonMesh.rotation.set(0.25, 0.4, 0.15);
+nightSkyGroup.add(moonMesh);
+
+const skyStarCount = 260;
+const skyStarPos = new Float32Array(skyStarCount * 3);
+for (let i = 0; i < skyStarCount; i++) {
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.random() * Math.PI * 0.42;
+  const r = 115 + Math.random() * 25;
+  skyStarPos[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+  skyStarPos[i * 3 + 1] = Math.cos(phi) * r * 0.72 + 18;
+  skyStarPos[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
+}
+const skyStarGeo = new THREE.BufferGeometry();
+skyStarGeo.setAttribute('position', new THREE.BufferAttribute(skyStarPos, 3));
+const skyStarPoints = new THREE.Points(
+  skyStarGeo,
+  new THREE.PointsMaterial({ color: 0xe0f2fe, size: 1.1, transparent: true, opacity: 0.9 })
+);
+nightSkyGroup.add(skyStarPoints);
+nightSkyGroup.visible = false;
+scene.add(nightSkyGroup);
+
 // Build City World
 const world = buildCityWorld();
 scene.add(world.group);
@@ -126,6 +161,120 @@ const starCountEl = document.getElementById('star-count')!;
 const toastEl = document.getElementById('toast')!;
 const startOverlay = document.getElementById('start-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
+const btnTime = document.getElementById('btn-time') as HTMLButtonElement;
+const btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
+
+// === TIME OF DAY (Siang / Malam) & QUALITY SYSTEM (Ringan / Sedang / Tinggi) ===
+let isNightMode = false;
+let currentQuality: GraphicsQuality = 'medium';
+let manualQualityLocked = false;
+let measuredFps = 60;
+
+const QUALITY_LABELS: Record<GraphicsQuality, string> = {
+  low: 'Ringan',
+  medium: 'Sedang',
+  high: 'Tinggi',
+};
+
+function detectInitialQuality(): GraphicsQuality {
+  const cores = navigator.hardwareConcurrency || 4;
+  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const isSmallScreen = Math.min(window.innerWidth, window.innerHeight) < 760;
+  if (isTouchDevice && (cores <= 4 || isSmallScreen)) return 'low';
+  if (isTouchDevice || cores <= 6) return 'medium';
+  return 'high';
+}
+
+function applyQuality(q: GraphicsQuality, showNotice = false) {
+  currentQuality = q;
+  post.setQuality(q);
+  world.setReflectionQuality(q);
+
+  const shadowSize = q === 'low' ? 512 : q === 'medium' ? 1024 : 2048;
+  if (sun.shadow.mapSize.width !== shadowSize) {
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    if (sun.shadow.map) {
+      sun.shadow.map.dispose();
+      sun.shadow.map = null;
+    }
+  }
+
+  btnQuality.textContent = `⚙️ ${QUALITY_LABELS[q]}`;
+  if (showNotice) {
+    showToast(`Kualitas Grafis: ${QUALITY_LABELS[q]} ⚙️`, 1.8);
+  }
+}
+
+function applyTimeOfDay(night: boolean, showNotice = false) {
+  isNightMode = night;
+  world.setNightMode(night);
+  post.setNightMode(night);
+  for (const v of vehicles) v.setNightMode(night);
+
+  if (night) {
+    scene.background = new THREE.Color(0x0d1830);
+    scene.fog = new THREE.Fog(0x132242, 52, 142);
+    hemi.color.setHex(0x4b77be);
+    hemi.groundColor.setHex(0x1b2436);
+    hemi.intensity = 0.82;
+    sun.color.setHex(0x9ec5ff);
+    sun.intensity = 0.68;
+    sun.position.set(-38, 56, -32);
+    renderer.toneMappingExposure = 1.18;
+    cloudGroup.visible = false;
+    nightSkyGroup.visible = true;
+
+    btnTime.textContent = '🌙 Malam';
+    btnTime.classList.remove('btn-time-day');
+    btnTime.classList.add('btn-time-night');
+  } else {
+    scene.background = new THREE.Color(COLORS.skyBlue);
+    scene.fog = new THREE.Fog(COLORS.skyBlue, 80, 175);
+    hemi.color.setHex(0xdff4ff);
+    hemi.groundColor.setHex(0x4b8f4c);
+    hemi.intensity = 0.98;
+    sun.color.setHex(0xfff7e6);
+    sun.intensity = 1.45;
+    sun.position.set(42, 68, 36);
+    renderer.toneMappingExposure = 1.05;
+    cloudGroup.visible = true;
+    nightSkyGroup.visible = false;
+
+    btnTime.textContent = '☀️ Siang';
+    btnTime.classList.remove('btn-time-night');
+    btnTime.classList.add('btn-time-day');
+  }
+
+  if (showNotice) {
+    showToast(night ? 'Mode Malam: Jalan basah & lampu berkilau! 🌙✨' : 'Mode Siang: Kota cerah ceria! ☀️', 2.2);
+  }
+}
+
+btnTime.addEventListener('click', () => {
+  sfx.unlock();
+  applyTimeOfDay(!isNightMode, true);
+});
+
+btnQuality.addEventListener('click', () => {
+  sfx.unlock();
+  manualQualityLocked = true;
+  const order: GraphicsQuality[] = ['low', 'medium', 'high'];
+  const next = order[(order.indexOf(currentQuality) + 1) % order.length];
+  applyQuality(next, true);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyN') applyTimeOfDay(!isNightMode, true);
+  if (e.code === 'KeyQ') {
+    manualQualityLocked = true;
+    const order: GraphicsQuality[] = ['low', 'medium', 'high'];
+    applyQuality(order[(order.indexOf(currentQuality) + 1) % order.length], true);
+  }
+});
+
+// Initial auto quality + Siang default
+applyQuality(detectInitialQuality(), false);
+applyTimeOfDay(false, false);
 
 let toastTimer = 0;
 function showToast(msg: string, seconds = 2.4) {
@@ -227,15 +376,40 @@ window.addEventListener('resize', () => {
   post.resize(window.innerWidth, window.innerHeight);
 });
 
-// Main Loop
+// Main Loop & FPS monitor
 let lastTime = performance.now();
 let elapsed = 0;
+let fpsFrames = 0;
+let fpsTimer = 0;
+let lowFpsStreak = 0;
 
 function tick(now: number) {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const rawDt = Math.max(0.001, (now - lastTime) / 1000);
+  const dt = Math.min(0.05, rawDt);
   lastTime = now;
   elapsed += dt;
+
+  fpsFrames++;
+  fpsTimer += rawDt;
+  if (fpsTimer >= 1.0) {
+    measuredFps = Math.round(fpsFrames / fpsTimer);
+    fpsFrames = 0;
+    fpsTimer = 0;
+    // Auto quality fallback if device struggles on higher preset
+    if (!manualQualityLocked && currentQuality !== 'low') {
+      if (measuredFps < 26) {
+        lowFpsStreak++;
+        if (lowFpsStreak >= 4) {
+          lowFpsStreak = 0;
+          const nextQ: GraphicsQuality = currentQuality === 'high' ? 'medium' : 'low';
+          applyQuality(nextQ, false);
+        }
+      } else {
+        lowFpsStreak = 0;
+      }
+    }
+  }
 
   const input = controls.poll();
 
@@ -359,6 +533,10 @@ requestAnimationFrame(tick);
   getState() {
     return {
       mode: activeVehicle ? activeVehicle.id : 'foot',
+      timeOfDay: isNightMode ? 'night' : 'day',
+      quality: currentQuality,
+      fps: measuredFps,
+      instances: world.instanceCount,
       playerPos: player.position.toArray(),
       starsCollected,
       drawCalls: renderer.info.render.calls,
@@ -369,6 +547,13 @@ requestAnimationFrame(tick);
         speed: v.speed,
       })),
     };
+  },
+  setTimeOfDay(mode: 'day' | 'night') {
+    applyTimeOfDay(mode === 'night', false);
+  },
+  setQuality(q: GraphicsQuality) {
+    manualQualityLocked = true;
+    applyQuality(q, false);
   },
   enterVehicleById(id: string) {
     const v = vehicles.find((item) => item.id === id);

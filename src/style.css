@@ -436,3 +436,31 @@ body,
     height: 76px;
   }
 }
+
+/* Siang / Malam prominent toggle & Quality pill */
+.btn-time {
+  font-size: 16px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  min-width: 112px;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.08s ease;
+}
+
+.btn-time-day {
+  background: linear-gradient(135deg, #fef08a, #f59e0b);
+  color: #78350f;
+  border-color: #ffffff;
+  box-shadow: 0 4px 0 rgba(180, 83, 9, 0.35);
+}
+
+.btn-time-night {
+  background: linear-gradient(135deg, #1e3a8a, #312e81);
+  color: #fde68a;
+  border-color: #93c5fd;
+  box-shadow: 0 4px 0 rgba(15, 23, 42, 0.55);
+}
+
+.btn-quality {
+  background: rgba(255, 255, 255, 0.92);
+  color: #1f2937;
+}
