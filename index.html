@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#5DB3EE" />
+    <title>Kota Kenzo — Petualangan Balok Surabaya</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Top HUD -->
+      <div id="top-hud">
+        <div class="hud-left">
+          <div id="mode-pill" class="pill pill-mode">
+            <span id="mode-icon">🚶</span>
+            <span id="mode-label">Jalan Kaki</span>
+          </div>
+          <div id="speed-pill" class="pill pill-speed hidden">
+            <span id="speed-value">0</span>
+            <span class="unit">km/j</span>
+          </div>
+          <div id="star-pill" class="pill pill-star">
+            <span>⭐</span>
+            <span id="star-count">0 / 12</span>
+          </div>
+        </div>
+        <div class="hud-right">
+          <button id="btn-camera" class="icon-btn" type="button" aria-label="Ganti Kamera">🎥 Kamera</button>
+          <button id="btn-reset" class="icon-btn" type="button" aria-label="Ke Tengah Kota">🏠 Tengah</button>
+          <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="Layar Penuh">⛶ Penuh</button>
+        </div>
+      </div>
+
+      <!-- Toast / Prompt -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- Touch Controls -->
+      <div id="touch-ui">
+        <!-- Left: Virtual Joystick -->
+        <div id="joystick-zone" aria-label="Kontrol Arah">
+          <div id="joystick-base">
+            <div id="joystick-knob"></div>
+          </div>
+        </div>
+
+        <!-- Right: Action Buttons -->
+        <div id="action-zone">
+          <!-- Enter / Exit contextual button -->
+          <button id="btn-enter" class="action-btn btn-enter hidden" type="button">
+            <span class="btn-emoji" id="btn-enter-emoji">🚗</span>
+            <span class="btn-text" id="btn-enter-text">NAIK</span>
+          </button>
+
+          <!-- On-foot controls -->
+          <div id="foot-buttons" class="btn-group">
+            <button id="btn-run" class="action-btn btn-run" type="button">
+              <span class="btn-emoji">⚡</span>
+              <span class="btn-text">LARI</span>
+            </button>
+            <button id="btn-jump" class="action-btn btn-jump" type="button">
+              <span class="btn-emoji">⬆️</span>
+              <span class="btn-text">LOMPAT</span>
+            </button>
+          </div>
+
+          <!-- Driving controls -->
+          <div id="drive-buttons" class="btn-group hidden">
+            <button id="btn-horn" class="action-btn btn-horn" type="button">
+              <span class="btn-emoji">📢</span>
+              <span class="btn-text">TIN!</span>
+            </button>
+            <button id="btn-brake" class="action-btn btn-brake" type="button">
+              <span class="btn-emoji">🛑</span>
+              <span class="btn-text">REM</span>
+            </button>
+            <button id="btn-gas" class="action-btn btn-gas" type="button">
+              <span class="btn-emoji">🚀</span>
+              <span class="btn-text">GAS</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start Overlay -->
+      <div id="start-overlay">
+        <div class="start-card">
+          <div class="badge-surabaya">KOTA BALOK MAINAN · SURABAYA</div>
+          <h1>KOTA KENZO</h1>
+          <p class="subtitle">
+            Jalan-jalan keliling kota balok, mampir ke Warung Soto &amp; Es Tebu,
+            lalu naik Mobil Merah, Motor Bebek, atau Angkot!
+          </p>
+          <div class="tips-grid">
+            <div class="tip">🕹️ <b>Kiri</b>: Jalan / Belok</div>
+            <div class="tip">🚗 <b>Dekat Kendaraan</b>: Tekan NAIK</div>
+            <div class="tip">🚀 <b>GAS / REM</b>: Setir santai</div>
+            <div class="tip">⭐ <b>Kumpulkan 12 Bintang</b> di kota</div>
+          </div>
+          <div class="start-actions">
+            <button id="btn-start" class="start-btn" type="button">MAIN SEKARANG ▶</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Portrait warning -->
+      <div id="portrait-hint" class="hidden">
+        <div class="portrait-box">
+          <div class="portrait-icon">📱↻</div>
+          <p>Putar tablet ke posisi <b>mendatar (landscape)</b> supaya lebih seru!</p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
