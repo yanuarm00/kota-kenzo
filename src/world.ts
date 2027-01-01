@@ -5,6 +5,9 @@ import { getAsphaltTextures } from './textures';
 import { createWetRoadReflection, type ReflectionQuality } from './reflections';
 import { buildStreetLampVolumetrics } from './volumetrics';
 import { createStreetLampHeads } from './streetLamps';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { withBottomAO, buildContactShadows, type ContactShadowSpot } from './ao';
+import type { GraphicsQuality } from './postprocessing';
 
 export interface ColliderBox {
   minX: number;
@@ -30,6 +33,7 @@ export interface CityWorld {
   lampPositions: [number, number][];
   setNightMode: (isNight: boolean) => void;
   setReflectionQuality: (q: ReflectionQuality) => void;
+  setAOQuality: (q: GraphicsQuality) => void;
   update: (dt: number, elapsed: number) => void;
 }
 
@@ -44,6 +48,7 @@ export function buildCityWorld(): CityWorld {
   const group = new THREE.Group();
   const colliders: ColliderBox[] = [];
   const studs: StudInstance[] = [];
+  const aoMaterials: THREE.Material[] = [];
   const signMaterials: THREE.MeshStandardMaterial[] = [];
   const buildingWindowMat = new THREE.MeshStandardMaterial({
     color: COLORS.windowGlass,
@@ -149,9 +154,11 @@ export function buildCityWorld(): CityWorld {
     { x: 18, z: 18 },
   ];
   const sidewalkGeo = new THREE.BoxGeometry(24, 0.24, 24);
-  const sidewalkMat = plasticMat(COLORS.creamWall, { roughness: 0.88, pbr: 'sidewalk' });
+  const sidewalkPadGeo = withBottomAO(sidewalkGeo, 0.22, 0.6);
+  const sidewalkMat = plasticMat(COLORS.creamWall, { roughness: 0.88, pbr: 'sidewalk' }).clone();
+  aoMaterials.push(sidewalkMat);
   for (const bc of blockCenters) {
-    const pad = new THREE.Mesh(sidewalkGeo, sidewalkMat);
+    const pad = new THREE.Mesh(sidewalkPadGeo, sidewalkMat);
     pad.position.set(bc.x, 0.12, bc.z);
     pad.receiveShadow = true;
     group.add(pad);
@@ -175,10 +182,10 @@ export function buildCityWorld(): CityWorld {
     const baseY = 0.24;
 
     // Main wall block (brick PBR texture)
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(opts.w, opts.h, opts.d),
-      plasticMat(opts.wallColor, { roughness: 0.82, pbr: 'brick' })
-    );
+    const bodyMat = plasticMat(opts.wallColor, { roughness: 0.82, pbr: 'brick' }).clone();
+    bodyMat.vertexColors = false;
+    aoMaterials.push(bodyMat);
+    const body = new THREE.Mesh(withBottomAO(new RoundedBoxGeometry(opts.w, opts.h, opts.d, 1, Math.min(0.16, opts.w * 0.03, opts.h * 0.05)), 0.3, 0.22), bodyMat);
     body.position.set(opts.x, baseY + opts.h / 2, opts.z);
     body.castShadow = true;
     body.receiveShadow = true;
@@ -197,7 +204,7 @@ export function buildCityWorld(): CityWorld {
     // Chunky roof slab
     const roofH = 0.65;
     const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(opts.w + 0.45, roofH, opts.d + 0.45),
+      new RoundedBoxGeometry(opts.w + 0.45, roofH, opts.d + 0.45, 1, 0.12),
       plasticMat(opts.roofColor)
     );
     roof.position.set(opts.x, baseY + opts.h + roofH / 2, opts.z);
@@ -353,7 +360,7 @@ export function buildCityWorld(): CityWorld {
   });
 
   // Warung outdoor counter & colorful plastic stools
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.0, 0.9), plasticMat(COLORS.creamWall));
+  const counter = new THREE.Mesh(new RoundedBoxGeometry(3.6, 1.0, 0.9, 1, 0.08), plasticMat(COLORS.creamWall));
   counter.position.set(-14, 0.74, -8.5);
   counter.castShadow = true;
   group.add(counter);
@@ -703,6 +710,13 @@ export function buildCityWorld(): CityWorld {
   const wetRoadReflection = createWetRoadReflection();
   group.add(wetRoadReflection.mesh);
 
+  // === BAKED CONTACT SHADOWS (Ringan/Sedang) ===
+  const shadowSpots: ContactShadowSpot[] = [];
+  for (const [tx, tz, sc] of treePositions) shadowSpots.push({ x: tx, z: tz, sx: 3.2 * sc, sz: 3.2 * sc, y: 0.255 });
+  for (const [lx, lz] of lampPositions) shadowSpots.push({ x: lx, z: lz, sx: 1.1, sz: 1.1, y: 0.255 });
+  const contactShadows = buildContactShadows(shadowSpots);
+  group.add(contactShadows);
+
   // === PROCEDURAL INSTANCING (Skyline, signs, awnings, planters, bollards, lanterns) ===
   const instancedExtras = buildProceduralInstancing();
   group.add(instancedExtras.group);
@@ -742,6 +756,17 @@ export function buildCityWorld(): CityWorld {
     },
     setReflectionQuality(q: ReflectionQuality) {
       wetRoadReflection.setQuality(q);
+    },
+    setAOQuality(q: GraphicsQuality) {
+      const baked = true; void q;
+      contactShadows.visible = baked;
+      for (const m of aoMaterials) {
+        if (m.vertexColors !== baked) {
+          m.vertexColors = baked;
+          m.needsUpdate = true;
+        }
+      }
+      instancedExtras.setBakedAO(baked);
     },
     update(dt: number, elapsed: number) {
       tuguTop.rotation.y += dt * 1.1;

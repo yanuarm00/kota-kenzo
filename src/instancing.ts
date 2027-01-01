@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { COLORS, createCustomStudGeometry } from './palette';
+import { withBottomAO } from './ao';
 
 export interface InstancedCityExtras {
   group: THREE.Group;
   instanceCount: number;
   setNightMode: (isNight: boolean) => void;
+  setBakedAO: (baked: boolean) => void;
   update: (dt: number, elapsed: number) => void;
 }
 
@@ -409,7 +411,7 @@ export function buildProceduralInstancing(): InstancedCityExtras {
   const lanternMat = makeInstanceEmissiveMat(0.3, 0.02, 0xffffff, 0.25);
 
   // Build InstancedMeshes
-  makeInstanced(boxGeo, bodyMat, towerBodies, { receiveShadow: true });
+  makeInstanced(withBottomAO(boxGeo.clone(), 0.38, 0.3), bodyMat, towerBodies, { receiveShadow: true });
   makeInstanced(boxGeo, roofMat, towerRoofs);
   makeInstanced(studGeo, roofMat, towerStuds);
   makeInstanced(boxGeo, windowMat, towerWindows);
@@ -438,6 +440,12 @@ export function buildProceduralInstancing(): InstancedCityExtras {
       windowMat.color.setHex(isNight ? 0xffffff : 0xbbe4ff);
       neonMat.emissiveIntensity = isNight ? 1.35 : 0.16;
       lanternMat.emissiveIntensity = isNight ? 1.45 : 0.22;
+    },
+    setBakedAO(baked: boolean) {
+      if (bodyMat.vertexColors !== baked) {
+        bodyMat.vertexColors = baked;
+        bodyMat.needsUpdate = true;
+      }
     },
     update(_dt: number, elapsed: number) {
       if (lanternMesh && nightActive) {

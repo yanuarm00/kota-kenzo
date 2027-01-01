@@ -1,8 +1,10 @@
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import * as THREE from 'three';
 import { COLORS, createCustomStudGeometry, createSignMaterial, plasticMat } from './palette';
 import { resolveCircleAABBs } from './character';
 import type { ColliderBox } from './world';
 import { buildVehicleHeadlightBeams } from './volumetrics';
+import { createVehicleContactShadow } from './ao';
 
 export type VehicleKind = 'car' | 'motorbike' | 'angkot';
 
@@ -31,6 +33,7 @@ export class ArcadeVehicle {
   private taillightMats: THREE.MeshStandardMaterial[] = [];
   private roofSignMats: THREE.MeshStandardMaterial[] = [];
   private headlightBeams: THREE.Group | null = null;
+  private contactShadow: THREE.Mesh | null = null;
 
   readonly maxSpeed: number;
   readonly maxReverse: number;
@@ -79,6 +82,13 @@ export class ArcadeVehicle {
     }
 
     this.root.add(this.chassis);
+    this.contactShadow =
+      opts.kind === 'motorbike'
+        ? createVehicleContactShadow(1.3, 2.6)
+        : opts.kind === 'angkot'
+          ? createVehicleContactShadow(3.2, 5.4)
+          : createVehicleContactShadow(3.1, 5.1);
+    this.root.add(this.contactShadow);
     this.chassis.add(this.seatMount);
 
     if (opts.kind === 'car') this.buildRedToyCar();
@@ -118,7 +128,7 @@ export class ArcadeVehicle {
   private buildRedToyCar() {
     // Lower chunky red body (Direction 1: Mobil Balok Merah beratap Kuning)
     const lower = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.75, 4.1),
+      new RoundedBoxGeometry(2.1, 0.75, 4.1, 1, 0.1),
       plasticMat(COLORS.redBlock, { pbr: 'vehiclePaint', roughness: 0.55, metalness: 0.25 })
     );
     lower.position.set(0, 0.75, 0);
@@ -141,7 +151,7 @@ export class ArcadeVehicle {
     this.chassis.add(cabin);
 
     const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(1.96, 0.24, 2.2),
+      new RoundedBoxGeometry(1.96, 0.24, 2.2, 1, 0.07),
       plasticMat(COLORS.yellowRoof, { pbr: 'vehiclePaint', roughness: 0.5, metalness: 0.18 })
     );
     roof.position.set(0, 1.94, -0.15);
@@ -215,13 +225,13 @@ export class ArcadeVehicle {
     const white = plasticMat(COLORS.offWhite);
 
     // Step-through main frame
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.38, 1.55), blue);
+    const frame = new THREE.Mesh(new RoundedBoxGeometry(0.44, 0.38, 1.55, 1, 0.06), blue);
     frame.position.set(0, 0.58, 0);
     frame.castShadow = true;
     this.chassis.add(frame);
 
     // Front leg shield ("sayap bebek")
-    const shield = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.82, 0.26), white);
+    const shield = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.82, 0.26, 1, 0.06), white);
     shield.position.set(0, 0.82, 0.62);
     shield.rotation.x = -0.18;
     shield.castShadow = true;
@@ -296,7 +306,7 @@ export class ArcadeVehicle {
   private buildAngkotSurabaya() {
     // Iconic Surabaya Angkot: Blue bottom (#3E7CB1), White top, Yellow stripe
     const lower = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.9, 4.4),
+      new RoundedBoxGeometry(2.2, 0.9, 4.4, 1, 0.1),
       plasticMat(COLORS.angkotBlue, { pbr: 'vehiclePaint', roughness: 0.58, metalness: 0.24 })
     );
     lower.position.set(0, 0.82, 0);
@@ -308,7 +318,7 @@ export class ArcadeVehicle {
     stripe.position.set(0, 1.28, 0);
     this.chassis.add(stripe);
 
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.96, 4.25), plasticMat(COLORS.offWhite));
+    const upper = new THREE.Mesh(new RoundedBoxGeometry(2.14, 0.96, 4.25, 1, 0.1), plasticMat(COLORS.offWhite));
     upper.position.set(0, 1.82, -0.05);
     upper.castShadow = true;
     this.chassis.add(upper);
@@ -508,6 +518,10 @@ export class ArcadeVehicle {
       0.08,
       this.position.z + rightZ * this.exitOffsetX
     );
+  }
+
+  setBakedAO(baked: boolean) {
+    if (this.contactShadow) this.contactShadow.visible = baked;
   }
 
   setNightMode(isNight: boolean) {

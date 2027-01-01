@@ -37,10 +37,12 @@ const followCam = new FollowCamera(camera);
 const post = createPostProcessing(renderer, scene, camera);
 
 // Bright cheerful daytime lighting
-const hemi = new THREE.HemisphereLight(0xdff4ff, 0x4b8f4c, 0.95);
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4b8f4c, 1.0);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xfff7e6, 1.45);
+const sun = new THREE.DirectionalLight(0xffe7c2, 1.5);
+sun.shadow.radius = 3;
+sun.shadow.normalBias = 0.02;
 sun.position.set(42, 68, 36);
 sun.castShadow = true;
 sun.shadow.mapSize.width = 1024;
@@ -54,6 +56,10 @@ sun.shadow.camera.top = d;
 sun.shadow.camera.bottom = -d;
 sun.shadow.bias = -0.0005;
 scene.add(sun);
+
+// Soft fill that follows Kenzo so he stays readable at night
+const playerFill = new THREE.PointLight(0xbcd4ff, 0, 7, 1.6);
+scene.add(playerFill);
 
 // Instanced blocky toy clouds floating in the sky
 const cloudGroup = new THREE.Group();
@@ -193,6 +199,8 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
   currentQuality = q;
   post.setQuality(q);
   world.setReflectionQuality(q);
+  world.setAOQuality(q);
+  for (const v of vehicles) v.setBakedAO(true);
 
   const shadowSize = q === 'low' ? 512 : q === 'medium' ? 1024 : 2048;
   if (sun.shadow.mapSize.width !== shadowSize) {
@@ -226,6 +234,7 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
     sun.intensity = 0.52;
     sun.position.set(-38, 56, -32);
     renderer.toneMappingExposure = 0.95;
+    playerFill.intensity = 14;
     cloudGroup.visible = false;
     nightSkyGroup.visible = true;
 
@@ -236,12 +245,13 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
     skyDome.setNightMode(false);
     atmosphereFog.setNightMode(false);
     scene.fog = new THREE.Fog(SKY.day.horizon, 40, 170);
-    hemi.color.setHex(0xdff4ff);
+    hemi.color.setHex(0xcfe6ff);
     hemi.groundColor.setHex(0x4b8f4c);
-    hemi.intensity = 0.98;
-    sun.color.setHex(0xfff7e6);
-    sun.intensity = 1.45;
+    hemi.intensity = 1.0;
+    sun.color.setHex(0xffe7c2);
+    sun.intensity = 1.5;
     sun.position.set(42, 68, 36);
+    playerFill.intensity = 0;
     renderer.toneMappingExposure = 1.05;
     cloudGroup.visible = true;
     nightSkyGroup.visible = false;
@@ -527,6 +537,10 @@ function tick(now: number) {
   world.update(dt, elapsed);
 
   skyDome.follow(camera);
+  player.root.getWorldPosition(playerFill.position);
+  // Sit between the camera and Kenzo so the side facing the camera is lit
+  playerFill.position.lerp(camera.position, 0.35);
+  playerFill.position.y += 1.6;
   post.render();
 }
 
