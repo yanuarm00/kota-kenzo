@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COLORS, createCustomStudGeometry, createSignMaterial, plasticMat } from './palette';
+import { buildProceduralInstancing } from './instancing';
 
 export interface ColliderBox {
   minX: number;
@@ -21,6 +22,9 @@ export interface CityWorld {
   colliders: ColliderBox[];
   stars: StarItem[];
   worldHalfSize: number;
+  instanceCount: number;
+  lampPositions: [number, number][];
+  setNightMode: (isNight: boolean) => void;
   update: (dt: number, elapsed: number) => void;
 }
 
@@ -656,13 +660,30 @@ export function buildCityWorld(): CityWorld {
     stars.push({ mesh: sg, x: sx, z: sz, collected: false, baseY });
   }
 
+  // === PROCEDURAL INSTANCING (Skyline, signs, awnings, planters, bollards, lanterns) ===
+  const instancedExtras = buildProceduralInstancing();
+  group.add(instancedExtras.group);
+
+  const totalInstances =
+    instancedExtras.instanceCount +
+    dashMatrices.length +
+    studs.length +
+    treePositions.length * 3 +
+    lampPositions.length * 2;
+
   return {
     group,
     colliders,
     stars,
     worldHalfSize,
+    instanceCount: totalInstances,
+    lampPositions,
+    setNightMode(isNight: boolean) {
+      instancedExtras.setNightMode(isNight);
+    },
     update(dt: number, elapsed: number) {
       tuguTop.rotation.y += dt * 1.1;
+      instancedExtras.update(dt, elapsed);
       for (const s of stars) {
         if (s.collected) continue;
         s.mesh.rotation.y += dt * 2.2;
