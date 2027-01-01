@@ -67,10 +67,10 @@ export function createSignMaterial(
   ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
 
   ctx.fillStyle = fgHex;
-  ctx.font = '900 76px system-ui, -apple-system, sans-serif';
+  ctx.font = '900 66px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 4);
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 4, canvas.width - 56);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
