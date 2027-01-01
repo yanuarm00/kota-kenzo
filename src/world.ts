@@ -4,6 +4,7 @@ import { buildProceduralInstancing } from './instancing';
 import { getAsphaltTextures } from './textures';
 import { createWetRoadReflection, type ReflectionQuality } from './reflections';
 import { buildStreetLampVolumetrics } from './volumetrics';
+import { createStreetLampHeads } from './streetLamps';
 
 export interface ColliderBox {
   minX: number;
@@ -640,30 +641,15 @@ export function buildCityWorld(): CityWorld {
     plasticMat(COLORS.roadGrey, { roughness: 0.65, metalness: 0.45, pbr: 'weatheredMetal' }),
     lampPositions.length
   );
-  const lampBulbMat = new THREE.MeshStandardMaterial({
-    color: COLORS.yellowRoof,
-    roughness: 0.25,
-    metalness: 0.05,
-    emissive: new THREE.Color(0xffd670),
-    emissiveIntensity: 0.55,
-  });
-  const bulbInst = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.7, 0.45, 0.7),
-    lampBulbMat,
-    lampPositions.length
-  );
+  const lampHeads = createStreetLampHeads(lampPositions);
   lampPositions.forEach(([lx, lz], i) => {
     dummy.position.set(lx, 2.4, lz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     poleInst.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(lx, 4.9, lz);
-    dummy.updateMatrix();
-    bulbInst.setMatrixAt(i, dummy.matrix);
   });
-  group.add(poleInst, bulbInst);
+  group.add(poleInst, ...lampHeads.meshes);
 
   // === 12 COLLECTIBLE BINTANG (STARS) ===
   const starCoords: [number, number][] = [
@@ -726,7 +712,7 @@ export function buildCityWorld(): CityWorld {
     dashMatrices.length +
     studs.length +
     treePositions.length * 3 +
-    lampPositions.length * 2;
+    lampPositions.length * 3;
 
   return {
     group,
@@ -745,7 +731,7 @@ export function buildCityWorld(): CityWorld {
       roadMat.metalness = isNight ? 0.28 : 0.06;
 
       // Emissive bloom boosts for Night mode (balanced so signs & lamps glow crisply without washout)
-      lampBulbMat.emissiveIntensity = isNight ? 1.65 : 0.5;
+      lampHeads.setNightMode(isNight);
       buildingWindowMat.emissiveIntensity = isNight ? 1.15 : 0.0;
       buildingWindowMat.color.setHex(isNight ? 0xfff3c4 : COLORS.windowGlass);
       tuguTopMat.emissiveIntensity = isNight ? 1.35 : 0.3;

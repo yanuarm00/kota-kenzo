@@ -111,9 +111,9 @@ export function createPostProcessing(
     bloomPass.setSize(bw, bh);
 
     if (isNight) {
-      bloomPass.threshold = 0.82;
-      bloomPass.strength = quality === 'low' ? 0.34 : 0.44;
-      bloomPass.radius = 0.46;
+      bloomPass.threshold = 0.85;
+      bloomPass.strength = quality === 'low' ? 0.28 : 0.34;
+      bloomPass.radius = 0.32;
 
       gradingPass.uniforms.uContrast.value = 1.12;
       gradingPass.uniforms.uSaturation.value = 1.18;

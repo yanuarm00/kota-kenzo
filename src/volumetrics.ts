@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getLampHeadPlacement, LAMP_LENS_Y } from './streetLamps';
 
 export interface VolumetricSystem {
   group: THREE.Group;
@@ -99,16 +100,16 @@ export function buildStreetLampVolumetrics(lampPositions: [number, number][]): V
   const group = new THREE.Group();
   const dummy = new THREE.Object3D();
 
-  // 1. Volumetric light cones hanging from every street lamp bulb (y = 4.9 -> ground)
-  const coneHeight = 4.85;
-  const coneGeo = new THREE.ConeGeometry(2.2, coneHeight, 20, 1, true);
-  const coneMat = createVolumetricConeMaterial(0xffcf70, 0.24);
+  // 1. Volumetric light cones starting just under the smaller lamp diffuser (uv.y = 1 at top)
+  const coneHeight = LAMP_LENS_Y - 0.05;
+  const coneGeo = new THREE.CylinderGeometry(0.13, 1.55, coneHeight, 20, 1, true);
+  const coneMat = createVolumetricConeMaterial(0xffcf70, 0.20);
 
   const coneInst = new THREE.InstancedMesh(coneGeo, coneMat, lampPositions.length);
   coneInst.frustumCulled = false;
 
   // 2. Soft additive warm light pools on the wet road beneath each lamp
-  const poolGeo = new THREE.PlaneGeometry(6.8, 6.8);
+  const poolGeo = new THREE.PlaneGeometry(4.8, 4.8);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -125,13 +126,14 @@ export function buildStreetLampVolumetrics(lampPositions: [number, number][]): V
   poolInst.frustumCulled = false;
 
   lampPositions.forEach(([lx, lz], i) => {
-    dummy.position.set(lx, 4.9 - coneHeight / 2, lz);
+    const head = getLampHeadPlacement(lx, lz);
+    dummy.position.set(head.x, head.y - coneHeight / 2, head.z);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     coneInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(lx, 0.106, lz);
+    dummy.position.set(head.x, 0.106, head.z);
     dummy.updateMatrix();
     poolInst.setMatrixAt(i, dummy.matrix);
   });
