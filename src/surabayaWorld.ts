@@ -602,7 +602,8 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
 
   // Large neutral ground plane covering the entire Surabaya basin
   const groundMat = new THREE.MeshStandardMaterial({ color: 0xbcb8ae, roughness: 0.94, metalness: 0.0 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), groundMat);
+  // Split into 60 m tiles: two kilometre-long triangles lose depth precision and flicker over the roads
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600, 60, 60), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(130, 0, 790);
   ground.receiveShadow = true;

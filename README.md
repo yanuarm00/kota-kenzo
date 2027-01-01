@@ -8,6 +8,7 @@ Mini open-world 3D ramah anak berlatar peta asli **Surabaya** (Tugu Pahlawan →
 - **Persimpangan, Lampu Lalu Lintas & Vegetasi Tropis**: Zebra cross, garis henti, lampu lalu lintas animasi (merah/kuning/hijau menyala saat malam), lalu lintas NPC ramah anak, pohon angsana berkanopi lebar, palem tropis, serta rumput taman bertekstur.
 - **Karakter & Kendaraan Realistis**: Karakter anak ramah (Kenzo) dan 3 kendaraan proporsional yang bisa dinaiki — Mobil Merah, Motor Skutik, dan Angkot Surabaya (LYN C · Tunjungan) — dengan kontrol sentuh ramah anak & kontrol keyboard.
 - **Gameplay Ramah Anak**: Jalan, lari, lompat, naik/turun kendaraan, minimap interaktif, kolisi bangunan, dan 12 bintang koleksi di sepanjang rute Tugu Pahlawan hingga Hotel Majapahit. Tanpa kekerasan atau konten negatif.
+- **Rasa Ngebut tanpa Menambah Kecepatan**: motor rebah saat belok, suspensi, FOV melebar, blur tepi layar (Sedang/Tinggi), getaran kamera halus, dan debu ban. Getaran, blur, dan FOV mati otomatis bila perangkat memakai mode kurangi gerakan.
 - **Pengaturan Grafis**: Pilihan **Ringan / Sedang / Tinggi** serta toggle **Siang / Malam**.
 
 ## Kontrol

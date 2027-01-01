@@ -5,6 +5,7 @@ import { RealisticKidPlayer } from './character';
 import { ArcadeVehicle } from './vehicles';
 import { GameControls } from './controls';
 import { FollowCamera } from './camera';
+import { DriveFeel } from './driveFeel';
 import { SurabayaMinimap } from './minimap';
 import { sfx } from './audio';
 import { createPostProcessing, type GraphicsQuality } from './postprocessing';
@@ -33,6 +34,7 @@ scene.fog = new THREE.Fog(SKY.day.horizon, 120, 640);
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.3, 950);
 const followCam = new FollowCamera(camera);
 const post = createPostProcessing(renderer, scene, camera);
+const driveFeel = new DriveFeel(scene, camera, post.setSpeedBlur);
 
 // Warm Surabaya sun + cool sky fill
 const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5c6858, 1.0);
@@ -196,6 +198,7 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
   isNightMode = night;
   if (world) world.setNightMode(night);
   post.setNightMode(night);
+  driveFeel.setNightMode(night);
   for (const v of vehicles) v.setNightMode(night);
 
   if (night) {
@@ -288,6 +291,7 @@ function exitVehicle() {
   if (!activeVehicle || !world) return;
   const v = activeVehicle;
   v.speed *= 0.25;
+  v.settle();
   const exitPos = v.getExitPosition(player.radius, world.resolveCircle, world.castToWall, vehicles);
 
   if (player.root.parent !== scene) scene.add(player.root);
@@ -460,6 +464,8 @@ function tick(now: number) {
       followCam.update(dt, player.position, player.heading, 'foot', walking);
     }
 
+    driveFeel.update(dt, activeVehicle);
+
     const focusPos = activeVehicle ? activeVehicle.position : player.position;
     const focusHeading = activeVehicle ? activeVehicle.heading : player.heading;
 
@@ -558,6 +564,7 @@ requestAnimationFrame(tick);
       timeOfDay: isNightMode ? 'night' : 'day',
       quality: currentQuality,
       fps: measuredFps,
+      fov: Number(camera.fov.toFixed(1)),
       chunks: world ? world.getChunkStats() : null,
       district: getDistrictLabel(focus.x, focus.z),
       playerPos: [

@@ -38,6 +38,15 @@ export class ArcadeVehicle {
   steerAngle = 0;
   private wheelMeshes: THREE.Object3D[] = [];
   private wheelRadius = 0.34;
+  private wheelRestY: number[] = [];
+  // Suspension: springs for nose dive/squat and for the body bouncing on the road
+  private pitch = 0;
+  private pitchVel = 0;
+  private bounce = 0;
+  private bounceVel = 0;
+  private travelled = 0;
+  private lastSpeed = 0;
+  private impact = 0;
   private radius: number;
   private headlightMats: THREE.MeshStandardMaterial[] = [];
   private taillightMats: THREE.MeshStandardMaterial[] = [];
@@ -94,6 +103,7 @@ export class ArcadeVehicle {
     if (opts.kind === 'car') this.buildRealisticRedCar();
     else if (opts.kind === 'motorbike') this.buildRealisticScooter();
     else this.buildRealisticAngkot();
+    this.wheelRestY = this.wheelMeshes.map((w) => w.position.y);
 
     this.syncTransform();
   }
@@ -577,6 +587,7 @@ export class ArcadeVehicle {
 
     const resolved = resolveCircle(nextX, nextZ, this.radius);
     if (Math.hypot(resolved.x - nextX, resolved.z - nextZ) > 0.04) {
+      this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.speed) / 15));
       this.speed *= 0.45;
     }
     this.position.x = resolved.x;
@@ -585,10 +596,67 @@ export class ArcadeVehicle {
     const spin = (this.speed * dt) / this.wheelRadius;
     for (const w of this.wheelMeshes) w.rotation.x += spin;
 
-    const leanTarget = this.kind === 'motorbike' ? -steerInput * speedFactor * 0.24 : -steerInput * speedFactor * 0.045;
+    // A motorbike leans into the turn (more so at speed), a car body rolls out of it
+    const pace = Math.min(1, Math.abs(this.speed) / this.maxSpeed);
+    const leanTarget =
+      this.kind === 'motorbike'
+        ? steerInput * speedFactor * (0.2 + 0.3 * pace)
+        : -steerInput * speedFactor * (0.035 + 0.035 * pace);
     this.chassis.rotation.z = THREE.MathUtils.lerp(this.chassis.rotation.z, leanTarget, Math.min(1, dt * 8));
+    this.updateSuspension(dt, pace);
 
     this.syncTransform();
+  }
+
+  private updateSuspension(dt: number, pace: number) {
+    if (dt <= 0) return;
+    const accel = (this.speed - this.lastSpeed) / dt;
+    this.lastSpeed = this.speed;
+    this.travelled += this.speed * dt;
+
+    // Nose lifts under gas and dives under braking
+    const pitchTarget = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.06);
+    this.pitchVel += ((pitchTarget - this.pitch) * 110 - this.pitchVel * 11) * dt;
+    this.pitch += this.pitchVel * dt;
+
+    const roadBumps = (Math.sin(this.travelled * 0.9) + Math.sin(this.travelled * 2.3) * 0.5) * 0.016 * pace;
+    this.bounceVel += ((roadBumps - this.bounce) * 140 - this.bounceVel * 10) * dt;
+    this.bounce += this.bounceVel * dt;
+
+    this.applySuspension();
+  }
+
+  // Only the body moves; the wheels stay on the road
+  private applySuspension() {
+    this.chassis.rotation.x = this.pitch;
+    this.chassis.position.y = this.bounce;
+    this.wheelMeshes.forEach((w, i) => {
+      w.position.y = this.wheelRestY[i] - this.bounce + w.position.z * this.pitch;
+    });
+  }
+
+  // Stand level again once parked
+  settle() {
+    this.pitch = this.pitchVel = this.bounce = this.bounceVel = this.impact = 0;
+    this.lastSpeed = this.speed;
+    this.chassis.rotation.z = 0;
+    this.applySuspension();
+  }
+
+  // Strength (0..1) of the last bump into a wall, reported once
+  takeImpact(): number {
+    const hit = this.impact;
+    this.impact = 0;
+    return hit;
+  }
+
+  rearWheelPoint(side: -1 | 1): { x: number; z: number } {
+    const { halfW, halfL } = BODY_SIZE[this.kind];
+    const across = this.kind === 'motorbike' ? 0 : side * halfW * 0.85;
+    const back = -halfL * 0.7;
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    return { x: this.position.x + across * cos + back * sin, z: this.position.z - across * sin + back * cos };
   }
 
   // Push a walking circle out of this vehicle's body (a rectangle turned by its heading)
