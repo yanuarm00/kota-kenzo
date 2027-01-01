@@ -7,6 +7,7 @@ import { ArcadeVehicle } from './vehicles';
 import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { sfx } from './audio';
+import { createPostProcessing } from './postprocessing';
 
 // Renderer: WebGLRenderer with capped pixel ratio for smooth tablet performance
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -29,6 +30,7 @@ scene.fog = new THREE.Fog(COLORS.skyBlue, 75, 165);
 
 const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 240);
 const followCam = new FollowCamera(camera);
+const post = createPostProcessing(renderer, scene, camera);
 
 // Bright cheerful daytime lighting
 const hemi = new THREE.HemisphereLight(0xdff4ff, 0x4b8f4c, 0.95);
@@ -222,6 +224,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  post.resize(window.innerWidth, window.innerHeight);
 });
 
 // Main Loop
@@ -343,7 +346,7 @@ function tick(now: number) {
   cloudGroup.position.x = Math.sin(elapsed * 0.04) * 14;
   world.update(dt, elapsed);
 
-  renderer.render(scene, camera);
+  post.render();
 }
 
 requestAnimationFrame(tick);

@@ -26,6 +26,9 @@ export class ArcadeVehicle {
   private steerAngle = 0;
   private wheelMeshes: THREE.Object3D[] = [];
   private frontWheelPivots: THREE.Object3D[] = [];
+  private headlightMats: THREE.MeshStandardMaterial[] = [];
+  private taillightMats: THREE.MeshStandardMaterial[] = [];
+  private roofSignMats: THREE.MeshStandardMaterial[] = [];
 
   readonly maxSpeed: number;
   readonly maxReverse: number;
@@ -155,8 +158,20 @@ export class ArcadeVehicle {
     }
 
     // Headlights (+Z front) & Taillights (-Z rear)
-    const headMat = plasticMat(COLORS.yellowRoof, { emissive: 0xffe066, emissiveIntensity: 0.7 });
-    const tailMat = plasticMat(COLORS.redBlock, { emissive: 0xff2222, emissiveIntensity: 0.65 });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      roughness: 0.2,
+      emissive: new THREE.Color(0xffe999),
+      emissiveIntensity: 0.7,
+    });
+    const tailMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b30,
+      roughness: 0.25,
+      emissive: new THREE.Color(0xff1e1e),
+      emissiveIntensity: 0.65,
+    });
+    this.headlightMats.push(headMat);
+    this.taillightMats.push(tailMat);
     for (const lx of [-0.68, 0.68]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.12), headMat);
       hl.position.set(lx, 0.82, 2.08);
@@ -209,10 +224,14 @@ export class ArcadeVehicle {
     nose.castShadow = true;
     this.chassis.add(nose);
 
-    const headlight = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.22, 0.12),
-      plasticMat(COLORS.yellowRoof, { emissive: 0xffe066, emissiveIntensity: 0.75 })
-    );
+    const mbHeadMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      roughness: 0.2,
+      emissive: new THREE.Color(0xffe999),
+      emissiveIntensity: 0.75,
+    });
+    this.headlightMats.push(mbHeadMat);
+    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.12), mbHeadMat);
     headlight.position.set(0, 1.32, 0.94);
     this.chassis.add(headlight);
 
@@ -232,10 +251,14 @@ export class ArcadeVehicle {
     fender.position.set(0, 0.76, -0.78);
     this.chassis.add(fender);
 
-    const tail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.18, 0.1),
-      plasticMat(COLORS.redBlock, { emissive: 0xff2222, emissiveIntensity: 0.65 })
-    );
+    const mbTailMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b30,
+      roughness: 0.25,
+      emissive: new THREE.Color(0xff1e1e),
+      emissiveIntensity: 0.65,
+    });
+    this.taillightMats.push(mbTailMat);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.1), mbTailMat);
     tail.position.set(0, 0.84, -1.12);
     this.chassis.add(tail);
 
@@ -291,6 +314,7 @@ export class ArcadeVehicle {
 
     // "ANGKOT" front roof sign
     const signMat = createSignMaterial('ANGKOT', '#f2c230', '#1f2937', '#1f6fd1');
+    this.roofSignMats.push(signMat);
     const sign = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.42, 0.22), [
       plasticMat(COLORS.yellowRoof),
       plasticMat(COLORS.yellowRoof),
@@ -313,12 +337,28 @@ export class ArcadeVehicle {
       }
     }
 
-    // Headlights
-    const headMat = plasticMat(COLORS.yellowRoof, { emissive: 0xffe066, emissiveIntensity: 0.7 });
+    // Headlights & Taillights
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      roughness: 0.2,
+      emissive: new THREE.Color(0xffe999),
+      emissiveIntensity: 0.7,
+    });
+    const tailMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b30,
+      roughness: 0.25,
+      emissive: new THREE.Color(0xff1e1e),
+      emissiveIntensity: 0.65,
+    });
+    this.headlightMats.push(headMat);
+    this.taillightMats.push(tailMat);
     for (const lx of [-0.72, 0.72]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.28, 0.12), headMat);
       hl.position.set(lx, 0.85, 2.22);
       this.chassis.add(hl);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.12), tailMat);
+      tl.position.set(lx, 0.85, -2.22);
+      this.chassis.add(tl);
     }
 
     // 4 wheels
@@ -444,6 +484,12 @@ export class ArcadeVehicle {
       0.08,
       this.position.z + rightZ * this.exitOffsetX
     );
+  }
+
+  setNightMode(isNight: boolean) {
+    for (const m of this.headlightMats) m.emissiveIntensity = isNight ? 3.4 : 0.7;
+    for (const m of this.taillightMats) m.emissiveIntensity = isNight ? 2.8 : 0.65;
+    for (const m of this.roofSignMats) m.emissiveIntensity = isNight ? 1.4 : 0.14;
   }
 
   syncTransform() {

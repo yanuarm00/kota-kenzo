@@ -42,6 +42,14 @@ export function buildCityWorld(): CityWorld {
   const group = new THREE.Group();
   const colliders: ColliderBox[] = [];
   const studs: StudInstance[] = [];
+  const signMaterials: THREE.MeshStandardMaterial[] = [];
+  const buildingWindowMat = new THREE.MeshStandardMaterial({
+    color: COLORS.windowGlass,
+    roughness: 0.15,
+    metalness: 0.18,
+    emissive: new THREE.Color(0xffd479),
+    emissiveIntensity: 0.0,
+  });
   const worldHalfSize = 66;
 
   // Baseplate ground (bright toy-block lawn)
@@ -206,8 +214,8 @@ export function buildCityWorld(): CityWorld {
       }
     }
 
-    // Door & Windows on front/back
-    const winMat = plasticMat(COLORS.windowGlass, { roughness: 0.15, metalness: 0.15 });
+    // Door & Windows on front/back (shared night-glowing window material)
+    const winMat = buildingWindowMat;
     const frameMat = plasticMat(COLORS.white);
     const floors = Math.max(1, Math.floor(opts.h / 3.2));
     for (let fl = 0; fl < floors; fl++) {
@@ -271,6 +279,7 @@ export function buildCityWorld(): CityWorld {
     // Indonesian Signboard
     if (opts.sign) {
       const signMat = createSignMaterial(opts.sign.text, opts.sign.bg, opts.sign.fg);
+      signMaterials.push(signMat);
       const signW = Math.min(opts.w - 0.6, 5.2);
       const signMesh = new THREE.Mesh(new THREE.BoxGeometry(signW, 1.35, 0.24), [
         plasticMat(COLORS.white),
@@ -393,7 +402,14 @@ export function buildCityWorld(): CityWorld {
   tuguSpire.castShadow = true;
   group.add(tuguSpire);
 
-  const tuguTop = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), plasticMat(COLORS.yellowRoof, { emissive: 0x664400, emissiveIntensity: 0.25 }));
+  const tuguTopMat = new THREE.MeshStandardMaterial({
+    color: COLORS.yellowRoof,
+    roughness: 0.22,
+    metalness: 0.15,
+    emissive: new THREE.Color(0xffb703),
+    emissiveIntensity: 0.3,
+  });
+  const tuguTop = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), tuguTopMat);
   tuguTop.position.set(18, 6.2, -18);
   tuguTop.castShadow = true;
   group.add(tuguTop);
@@ -597,6 +613,14 @@ export function buildCityWorld(): CityWorld {
     [6.2, -6.2],
     [-6.2, 6.2],
     [6.2, 6.2],
+    [-18, -6.2],
+    [18, -6.2],
+    [-18, 6.2],
+    [18, 6.2],
+    [-6.2, -18],
+    [6.2, -18],
+    [-6.2, 18],
+    [6.2, 18],
     [-29.5, -6.2],
     [29.5, -6.2],
     [-29.5, 6.2],
@@ -605,15 +629,26 @@ export function buildCityWorld(): CityWorld {
     [6.2, -29.5],
     [-6.2, 29.5],
     [6.2, 29.5],
+    [-29.5, -29.5],
+    [29.5, -29.5],
+    [-29.5, 29.5],
+    [29.5, 29.5],
   ];
   const poleInst = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.28, 4.8, 0.28),
     plasticMat(COLORS.roadGrey, { roughness: 0.65, metalness: 0.45, pbr: 'weatheredMetal' }),
     lampPositions.length
   );
+  const lampBulbMat = new THREE.MeshStandardMaterial({
+    color: COLORS.yellowRoof,
+    roughness: 0.25,
+    metalness: 0.05,
+    emissive: new THREE.Color(0xffd670),
+    emissiveIntensity: 0.55,
+  });
   const bulbInst = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.7, 0.45, 0.7),
-    plasticMat(COLORS.yellowRoof, { emissive: 0xffd54f, emissiveIntensity: 0.55 }),
+    lampBulbMat,
     lampPositions.length
   );
   lampPositions.forEach(([lx, lz], i) => {
@@ -645,10 +680,11 @@ export function buildCityWorld(): CityWorld {
     [0, -36],
   ];
   const stars: StarItem[] = [];
-  const starMat = plasticMat(COLORS.yellowRoof, {
+  const starMat = new THREE.MeshStandardMaterial({
+    color: COLORS.yellowRoof,
     roughness: 0.2,
     metalness: 0.15,
-    emissive: 0xf59e0b,
+    emissive: new THREE.Color(0xffc300),
     emissiveIntensity: 0.35,
   });
   const starGeo = new THREE.OctahedronGeometry(0.85, 0);
@@ -701,6 +737,16 @@ export function buildCityWorld(): CityWorld {
       roadMat.color.setHex(isNight ? 0x6f7b8e : 0xbec5d0);
       roadMat.roughness = isNight ? 0.38 : 0.92;
       roadMat.metalness = isNight ? 0.28 : 0.06;
+
+      // Emissive bloom boosts for Night mode
+      lampBulbMat.emissiveIntensity = isNight ? 3.2 : 0.55;
+      buildingWindowMat.emissiveIntensity = isNight ? 1.55 : 0.0;
+      buildingWindowMat.color.setHex(isNight ? 0xfff3c4 : COLORS.windowGlass);
+      tuguTopMat.emissiveIntensity = isNight ? 1.8 : 0.3;
+      starMat.emissiveIntensity = isNight ? 1.6 : 0.35;
+      for (const sm of signMaterials) {
+        sm.emissiveIntensity = isNight ? 1.35 : 0.14;
+      }
     },
     setReflectionQuality(q: ReflectionQuality) {
       wetRoadReflection.setQuality(q);
