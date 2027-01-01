@@ -55,7 +55,7 @@ export function buildCityWorld(): CityWorld {
   const worldHalfSize = 66;
 
   // Baseplate ground (bright toy-block lawn)
-  const baseGeo = new THREE.BoxGeometry(160, 1, 160);
+  const baseGeo = new THREE.BoxGeometry(340, 1, 340);
   const baseMesh = new THREE.Mesh(baseGeo, plasticMat(COLORS.treeGreen, { roughness: 0.55 }));
   baseMesh.position.y = -0.5;
   baseMesh.receiveShadow = true;

@@ -82,10 +82,23 @@ export function buildProceduralInstancing(): InstancedCityExtras {
   ];
   const winGlowColors = [0xfff2b2, 0xffe082, 0x93e5ff, 0xffcc80, 0xffffff];
 
+  // Three depth layers: farther layers get lighter, less saturated silhouettes.
+  const hazeToward = new THREE.Color(0xd3e2ee);
+  const layerHaze = [0.0, 0.3, 0.58];
+  const hazeCol = new THREE.Color();
+  const haze = (hex: number, layer: number) => {
+    hazeCol.setHex(hex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    hazeCol.getHSL(hsl);
+    hazeCol.setHSL(hsl.h, hsl.s * (1 - layerHaze[layer] * 0.55), hsl.l);
+    hazeCol.lerp(hazeToward, layerHaze[layer]);
+    return hazeCol.getHex();
+  };
+
   // Ring of colorful toy-block skyline towers outside the playable 66-unit perimeter (70..108)
-  const addSkylineTower = (x: number, z: number, w: number, h: number, d: number) => {
-    const wc = wallPalette[Math.floor(rand() * wallPalette.length)];
-    const rc = roofPalette[Math.floor(rand() * roofPalette.length)];
+  const addSkylineTower = (x: number, z: number, w: number, h: number, d: number, layer = 0) => {
+    const wc = haze(wallPalette[Math.floor(rand() * wallPalette.length)], layer);
+    const rc = haze(roofPalette[Math.floor(rand() * roofPalette.length)], layer);
 
     dummy.position.set(x, h / 2, z);
     dummy.rotation.set(0, 0, 0);
@@ -98,7 +111,8 @@ export function buildProceduralInstancing(): InstancedCityExtras {
     dummy.updateMatrix();
     towerRoofs.push({ matrix: dummy.matrix.clone(), color: rc });
 
-    // Roof studs (4 per tower)
+    // Roof studs (4 per tower) — skipped on the farthest, haziest layer
+    if (layer < 2)
     for (const sx of [-w * 0.25, w * 0.25]) {
       for (const sz of [-d * 0.25, d * 0.25]) {
         dummy.position.set(x + sx, h + 0.78, z + sz);
@@ -117,7 +131,7 @@ export function buildProceduralInstancing(): InstancedCityExtras {
       for (let c = 0; c < cols; c++) {
         if (rand() < 0.22) continue; // natural lit/unlit rhythm
         const wx = x - ((cols - 1) * 2.0) / 2 + c * 2.0;
-        const winCol = winGlowColors[Math.floor(rand() * winGlowColors.length)];
+        const winCol = haze(winGlowColors[Math.floor(rand() * winGlowColors.length)], layer);
         // Face inward toward city center
         const zSign = z > 0 ? -1 : 1;
         dummy.position.set(wx, wy, z + zSign * (d / 2 + 0.08));
@@ -148,19 +162,20 @@ export function buildProceduralInstancing(): InstancedCityExtras {
     }
   };
 
-  // Perimeter skyline grid (North, South, East, West — 2 rows deep!)
+  // Perimeter skyline grid (North, South, East, West — 3 depth layers)
   for (let side = 0; side < 4; side++) {
-    for (let ring = 0; ring < 2; ring++) {
-      const dist = 73 + ring * 15;
-      for (let along = -84; along <= 84; along += 11) {
+    for (let ring = 0; ring < 3; ring++) {
+      const dist = 73 + ring * 16;
+      const step = ring === 2 ? 12 : 11;
+      for (let along = -84 - ring * 12; along <= 84 + ring * 12; along += step) {
         const jitter = (rand() - 0.5) * 2.5;
-        const w = 6.5 + rand() * 3.2;
+        const w = 6.5 + rand() * 3.2 + ring * 0.8;
         const d = 6.5 + rand() * 3.2;
-        const h = (ring === 0 ? 9 : 14) + rand() * (ring === 0 ? 11 : 18);
-        if (side === 0) addSkylineTower(along + jitter, -dist, w, h, d);
-        else if (side === 1) addSkylineTower(along + jitter, dist, w, h, d);
-        else if (side === 2) addSkylineTower(-dist, along + jitter, w, h, d);
-        else addSkylineTower(dist, along + jitter, w, h, d);
+        const h = (ring === 0 ? 9 : ring === 1 ? 14 : 18) + rand() * (ring === 0 ? 11 : 18);
+        if (side === 0) addSkylineTower(along + jitter, -dist, w, h, d, ring);
+        else if (side === 1) addSkylineTower(along + jitter, dist, w, h, d, ring);
+        else if (side === 2) addSkylineTower(-dist, along + jitter, w, h, d, ring);
+        else addSkylineTower(dist, along + jitter, w, h, d, ring);
       }
     }
   }
