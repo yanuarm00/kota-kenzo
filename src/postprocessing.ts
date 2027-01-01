@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -75,6 +76,133 @@ const ColorGradingShader = {
   `,
 };
 
+
+// Subtle tilt-shift style depth of field: far background (upper screen) gets a
+// gentle half-res blur, the player and near street stay sharp. Sedang/Tinggi only.
+const DofBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uDir: { value: new THREE.Vector2(1, 0) },
+    uTexel: { value: new THREE.Vector2(1 / 640, 1 / 400) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uDir;
+    uniform vec2 uTexel;
+    varying vec2 vUv;
+    void main() {
+      vec2 o = uDir * uTexel;
+      vec4 c = texture2D(tDiffuse, vUv) * 0.227027;
+      c += (texture2D(tDiffuse, vUv + o * 1.3846154) + texture2D(tDiffuse, vUv - o * 1.3846154)) * 0.3162162;
+      c += (texture2D(tDiffuse, vUv + o * 3.2307692) + texture2D(tDiffuse, vUv - o * 3.2307692)) * 0.0702703;
+      gl_FragColor = c;
+    }
+  `,
+};
+
+const DofCompositeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tBlur: { value: null as THREE.Texture | null },
+    uAmount: { value: 0.55 },
+    uSharpBelow: { value: 0.5 },
+    uFullAbove: { value: 0.92 },
+  },
+  vertexShader: DofBlurShader.vertexShader,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tBlur;
+    uniform float uAmount;
+    uniform float uSharpBelow;
+    uniform float uFullAbove;
+    varying vec2 vUv;
+    void main() {
+      vec4 sharp = texture2D(tDiffuse, vUv);
+      vec4 blur = texture2D(tBlur, vUv);
+      float m = smoothstep(uSharpBelow, uFullAbove, vUv.y) * uAmount;
+      gl_FragColor = mix(sharp, blur, m);
+    }
+  `,
+};
+
+export class SubtleDofPass extends Pass {
+  private rtA: THREE.WebGLRenderTarget;
+  private rtB: THREE.WebGLRenderTarget;
+  private blurMat: THREE.ShaderMaterial;
+  private compMat: THREE.ShaderMaterial;
+  private fsQuad: FullScreenQuad;
+
+  constructor(width: number, height: number) {
+    super();
+    this.needsSwap = true;
+    const opts = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
+    this.rtA = new THREE.WebGLRenderTarget(Math.max(2, width >> 1), Math.max(2, height >> 1), opts);
+    this.rtB = this.rtA.clone();
+    this.blurMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(DofBlurShader.uniforms),
+      vertexShader: DofBlurShader.vertexShader,
+      fragmentShader: DofBlurShader.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.compMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(DofCompositeShader.uniforms),
+      vertexShader: DofCompositeShader.vertexShader,
+      fragmentShader: DofCompositeShader.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.fsQuad = new FullScreenQuad(this.blurMat);
+  }
+
+  setNightMode(night: boolean) {
+    this.compMat.uniforms.uAmount.value = night ? 0.42 : 0.55;
+  }
+
+  setSize(width: number, height: number) {
+    const w = Math.max(2, Math.floor(width / 2));
+    const h = Math.max(2, Math.floor(height / 2));
+    this.rtA.setSize(w, h);
+    this.rtB.setSize(w, h);
+    this.blurMat.uniforms.uTexel.value.set(1 / w, 1 / h);
+  }
+
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    // Downsample + horizontal blur
+    this.fsQuad.material = this.blurMat;
+    this.blurMat.uniforms.tDiffuse.value = readBuffer.texture;
+    this.blurMat.uniforms.uDir.value.set(1, 0);
+    renderer.setRenderTarget(this.rtA);
+    this.fsQuad.render(renderer);
+    // Vertical blur
+    this.blurMat.uniforms.tDiffuse.value = this.rtA.texture;
+    this.blurMat.uniforms.uDir.value.set(0, 1);
+    renderer.setRenderTarget(this.rtB);
+    this.fsQuad.render(renderer);
+    // Composite
+    this.fsQuad.material = this.compMat;
+    this.compMat.uniforms.tDiffuse.value = readBuffer.texture;
+    this.compMat.uniforms.tBlur.value = this.rtB.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.fsQuad.render(renderer);
+  }
+
+  dispose() {
+    this.rtA.dispose();
+    this.rtB.dispose();
+    this.blurMat.dispose();
+    this.compMat.dispose();
+    this.fsQuad.dispose();
+  }
+}
+
 export function createPostProcessing(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -92,6 +220,9 @@ export function createPostProcessing(
     0.9
   );
   composer.addPass(bloomPass);
+
+  const dofPass = new SubtleDofPass(window.innerWidth, window.innerHeight);
+  composer.addPass(dofPass);
 
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
@@ -142,6 +273,7 @@ export function createPostProcessing(
     composer,
     setNightMode(night: boolean) {
       isNight = night;
+      dofPass.setNightMode(night);
       applySettings();
     },
     setQuality(q: GraphicsQuality) {
@@ -151,12 +283,15 @@ export function createPostProcessing(
       renderer.setPixelRatio(cappedDpr);
       composer.setPixelRatio(cappedDpr);
       composer.setSize(lastW, lastH);
+      dofPass.enabled = q !== 'low';
       applySettings();
     },
     resize(width: number, height: number) {
       lastW = width;
       lastH = height;
       composer.setSize(width, height);
+      const pr = renderer.getPixelRatio();
+      dofPass.setSize(width * pr, height * pr);
       applySettings();
     },
     render() {
