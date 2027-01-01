@@ -8,6 +8,7 @@ import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { sfx } from './audio';
 import { createPostProcessing, type GraphicsQuality } from './postprocessing';
+import { createSkyDome, installAtmosphereFog, SKY } from './atmosphere';
 
 // Renderer: WebGLRenderer with capped pixel ratio for smooth tablet performance
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -25,8 +26,11 @@ renderer.toneMappingExposure = 1.06;
 
 // Scene & sunny Surabaya sky
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(COLORS.skyBlue);
-scene.fog = new THREE.Fog(COLORS.skyBlue, 75, 165);
+// Gradient sky dome (horizon color matches the atmosphere fog, so no hard seam)
+const skyDome = createSkyDome();
+scene.add(skyDome.mesh);
+const atmosphereFog = installAtmosphereFog(scene);
+scene.fog = new THREE.Fog(SKY.day.horizon, 40, 170);
 
 const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 240);
 const followCam = new FollowCamera(camera);
@@ -212,8 +216,9 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
   for (const v of vehicles) v.setNightMode(night);
 
   if (night) {
-    scene.background = new THREE.Color(0x0d1830);
-    scene.fog = new THREE.Fog(0x132242, 52, 142);
+    skyDome.setNightMode(true);
+    atmosphereFog.setNightMode(true);
+    scene.fog = new THREE.Fog(SKY.night.horizon, 34, 165);
     hemi.color.setHex(0x4b77be);
     hemi.groundColor.setHex(0x1b2436);
     hemi.intensity = 0.62;
@@ -228,8 +233,9 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
     btnTime.classList.remove('btn-time-day');
     btnTime.classList.add('btn-time-night');
   } else {
-    scene.background = new THREE.Color(COLORS.skyBlue);
-    scene.fog = new THREE.Fog(COLORS.skyBlue, 80, 175);
+    skyDome.setNightMode(false);
+    atmosphereFog.setNightMode(false);
+    scene.fog = new THREE.Fog(SKY.day.horizon, 40, 170);
     hemi.color.setHex(0xdff4ff);
     hemi.groundColor.setHex(0x4b8f4c);
     hemi.intensity = 0.98;
@@ -520,6 +526,7 @@ function tick(now: number) {
   cloudGroup.position.x = Math.sin(elapsed * 0.04) * 14;
   world.update(dt, elapsed);
 
+  skyDome.follow(camera);
   post.render();
 }
 

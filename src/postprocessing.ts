@@ -84,6 +84,7 @@ export function createPostProcessing(
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
+
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth * 0.75, window.innerHeight * 0.75),
     0.22,
