@@ -507,3 +507,37 @@ body,
   border-radius: 8px;
   pointer-events: none;
 }
+
+/* Narrow screens: top-right buttons show only their icon so none is cut off */
+@media (max-width: 1000px) {
+  .hud-left,
+  .hud-right {
+    gap: 6px;
+  }
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+    font-size: 18px;
+  }
+  .icon-btn-label {
+    display: none;
+  }
+  .pill {
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  .hud-left,
+  .pill-mode {
+    min-width: 0;
+  }
+  .hud-right,
+  .pill-speed,
+  .pill-star {
+    flex-shrink: 0;
+  }
+  #mode-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

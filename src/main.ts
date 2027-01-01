@@ -163,10 +163,16 @@ function detectInitialQuality(): GraphicsQuality {
 }
 
 const QUALITY_LABELS: Record<GraphicsQuality, string> = {
-  low: '⚙️ Ringan',
-  medium: '⚙️ Sedang',
-  high: '⚙️ Tinggi',
+  low: 'Ringan',
+  medium: 'Sedang',
+  high: 'Tinggi',
 };
+
+// The label lives in its own span so narrow screens can show the icon alone
+function setIconButton(btn: HTMLButtonElement, icon: string, label: string) {
+  btn.querySelector('.icon-btn-emoji')!.textContent = icon;
+  btn.querySelector('.icon-btn-label')!.textContent = label;
+}
 
 function applyQuality(q: GraphicsQuality, showNotice = false) {
   currentQuality = q;
@@ -182,8 +188,8 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
       sun.shadow.map = null;
     }
   }
-  btnQuality.textContent = QUALITY_LABELS[q];
-  if (showNotice) showToast('Grafis: ' + QUALITY_LABELS[q].replace('⚙️ ', ''), 1.8);
+  setIconButton(btnQuality, '⚙️', QUALITY_LABELS[q]);
+  if (showNotice) showToast('Grafis: ' + QUALITY_LABELS[q], 1.8);
 }
 
 function applyTimeOfDay(night: boolean, showNotice = false) {
@@ -205,7 +211,7 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
     playerFill.intensity = 12;
     nightSkyGroup.visible = true;
 
-    btnTime.textContent = '🌙 Malam';
+    setIconButton(btnTime, '🌙', 'Malam');
     btnTime.classList.remove('btn-time-day');
     btnTime.classList.add('btn-time-night');
   } else {
@@ -221,7 +227,7 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
     renderer.toneMappingExposure = 1.05;
     nightSkyGroup.visible = false;
 
-    btnTime.textContent = '☀️ Siang';
+    setIconButton(btnTime, '☀️', 'Siang');
     btnTime.classList.remove('btn-time-night');
     btnTime.classList.add('btn-time-day');
   }
@@ -234,6 +240,11 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
 btnTime.addEventListener('click', () => {
   sfx.unlock();
   applyTimeOfDay(!isNightMode, true);
+});
+
+window.addEventListener('keydown', (e) => {
+  // Ignore auto-repeat: holding N must not flash between day and night
+  if (e.code === 'KeyN' && !e.repeat) applyTimeOfDay(!isNightMode, true);
 });
 
 btnQuality.addEventListener('click', () => {
@@ -277,7 +288,7 @@ function exitVehicle() {
   if (!activeVehicle || !world) return;
   const v = activeVehicle;
   v.speed *= 0.25;
-  const exitPos = v.getExitPosition(world.resolveCircle);
+  const exitPos = v.getExitPosition(player.radius, world.resolveCircle, world.castToWall, vehicles);
 
   if (player.root.parent !== scene) scene.add(player.root);
   player.setRidingMotorbikePose(false);
@@ -292,6 +303,19 @@ function exitVehicle() {
   sfx.exitVehicle();
   updateModeHUD();
   showToast('Turun di Surabaya! 🚶', 1.6);
+}
+
+// Vehicles are solid for a walking Kenzo; walls win if he would be pushed into one
+function keepPlayerOutOfVehicles() {
+  if (!world) return;
+  for (const v of vehicles) {
+    const p = v.pushOut(player.position.x, player.position.z, player.radius);
+    if (p.x === player.position.x && p.z === player.position.z) continue;
+    const safe = world.resolveCircle(p.x, p.z, player.radius);
+    player.position.x = safe.x;
+    player.position.z = safe.z;
+    player.syncTransform();
+  }
 }
 
 function findNearestVehicle(): ArcadeVehicle | null {
@@ -426,6 +450,7 @@ function tick(now: number) {
       const worldMoveZ = camRight.z * input.joyX + camForward.z * (-input.joyY);
 
       player.update(dt, worldMoveX, worldMoveZ, input.running, input.jumpPressed, world.resolveCircle, () => sfx.jump());
+      keepPlayerOutOfVehicles();
       const nextNearest = findNearestVehicle();
       if (nextNearest !== nearestVehicle) {
         nearestVehicle = nextNearest;

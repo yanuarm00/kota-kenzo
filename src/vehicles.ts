@@ -16,6 +16,13 @@ export interface VehicleConfig {
   heading: number;
 }
 
+// Half width / half length of each body, used when Kenzo walks into it
+const BODY_SIZE: Record<VehicleKind, { halfW: number; halfL: number }> = {
+  car: { halfW: 1.0, halfL: 2.1 },
+  motorbike: { halfW: 0.35, halfL: 0.95 },
+  angkot: { halfW: 1.05, halfL: 2.25 },
+};
+
 export class ArcadeVehicle {
   readonly id: string;
   readonly name: string;
@@ -584,14 +591,61 @@ export class ArcadeVehicle {
     this.syncTransform();
   }
 
-  getExitPosition(resolveCircle: (x: number, z: number, radius: number) => { x: number; z: number }): THREE.Vector3 {
-    const rightX = Math.cos(this.heading);
-    const rightZ = -Math.sin(this.heading);
+  // Push a walking circle out of this vehicle's body (a rectangle turned by its heading)
+  pushOut(x: number, z: number, radius: number): { x: number; z: number } {
+    const { halfW, halfL } = BODY_SIZE[this.kind];
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    const dx = x - this.position.x;
+    const dz = z - this.position.z;
+    let side = dx * cos - dz * sin;
+    let fwd = dx * sin + dz * cos;
+    const nearSide = Math.max(-halfW, Math.min(halfW, side));
+    const nearFwd = Math.max(-halfL, Math.min(halfL, fwd));
+    const dist = Math.hypot(side - nearSide, fwd - nearFwd);
+    if (dist >= radius) return { x, z };
+    if (dist > 1e-4) {
+      side = nearSide + ((side - nearSide) / dist) * radius;
+      fwd = nearFwd + ((fwd - nearFwd) / dist) * radius;
+    } else if (halfW - Math.abs(side) < halfL - Math.abs(fwd)) {
+      side = (side < 0 ? -1 : 1) * (halfW + radius);
+    } else {
+      fwd = (fwd < 0 ? -1 : 1) * (halfL + radius);
+    }
+    return {
+      x: this.position.x + side * cos + fwd * sin,
+      z: this.position.z - side * sin + fwd * cos,
+    };
+  }
+
+  // First free spot around the vehicle: usual side, other side, behind, then in front
+  getExitPosition(
+    radius: number,
+    resolveCircle: (x: number, z: number, radius: number) => { x: number; z: number },
+    castToWall: (ax: number, az: number, bx: number, bz: number) => number,
+    vehicles: ArcadeVehicle[]
+  ): THREE.Vector3 {
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
     const sideDist = this.kind === 'motorbike' ? 1.5 : 2.5;
-    const candidateX = this.position.x + rightX * sideDist;
-    const candidateZ = this.position.z + rightZ * sideDist;
-    const safe = resolveCircle(candidateX, candidateZ, 0.5);
-    return new THREE.Vector3(safe.x, 0.04, safe.z);
+    const endDist = BODY_SIZE[this.kind].halfL + radius + 0.3;
+    const spots: [number, number][] = [
+      [sideDist, 0],
+      [-sideDist, 0],
+      [0, -endDist],
+      [0, endDist],
+    ];
+    const moved = (x: number, z: number, p: { x: number; z: number }) => Math.hypot(p.x - x, p.z - z) > 0.01;
+    for (const [side, fwd] of spots) {
+      const x = this.position.x + cos * side + sin * fwd;
+      const z = this.position.z - sin * side + cos * fwd;
+      if (castToWall(this.position.x, this.position.z, x, z) < 1) continue;
+      if (moved(x, z, resolveCircle(x, z, radius))) continue;
+      if (vehicles.some((v) => v !== this && moved(x, z, v.pushOut(x, z, radius)))) continue;
+      return new THREE.Vector3(x, 0.04, z);
+    }
+    // Boxed in on every side: the vehicle's own spot is at least never inside a wall
+    return new THREE.Vector3(this.position.x, 0.04, this.position.z);
   }
 
   setBakedAO(baked: boolean) {
