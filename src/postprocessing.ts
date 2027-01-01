@@ -13,6 +13,7 @@ export interface PostProcessingPipeline {
   setNightMode: (isNight: boolean) => void;
   setQuality: (quality: GraphicsQuality) => void;
   resize: (width: number, height: number) => void;
+  setSpeedBlur: (amount: number) => void;
   render: () => void;
   getFrameStats: () => { drawCalls: number; triangles: number };
 }
@@ -27,6 +28,7 @@ const ColorGradingShader = {
     uShadowTint: { value: new THREE.Vector3(0.98, 1.0, 1.03) },
     uHighlightTint: { value: new THREE.Vector3(1.03, 1.01, 0.96) },
     uVignette: { value: 0.12 },
+    uSpeedBlur: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -43,11 +45,20 @@ const ColorGradingShader = {
     uniform vec3 uShadowTint;
     uniform vec3 uHighlightTint;
     uniform float uVignette;
+    uniform float uSpeedBlur;
     varying vec2 vUv;
 
     void main() {
       vec4 texel = texture2D(tDiffuse, vUv);
       vec3 col = texel.rgb;
+
+      // Motion blur streaming from the vanishing point; the vehicle in the middle stays sharp
+      if (uSpeedBlur > 0.001) {
+        vec2 away = vUv - vec2(0.5, 0.52);
+        vec2 stepUv = -away * smoothstep(0.16, 0.62, length(away)) * uSpeedBlur * 0.022;
+        for (int i = 1; i <= 5; i++) col += texture2D(tDiffuse, vUv + stepUv * float(i)).rgb;
+        col /= 6.0;
+      }
 
       // Gentle shadow lift so night stays friendly & legible for kids
       col = col + vec3(uLift) * (1.0 - col);
@@ -294,6 +305,10 @@ export function createPostProcessing(
       const pr = renderer.getPixelRatio();
       dofPass.setSize(width * pr, height * pr);
       applySettings();
+    },
+    setSpeedBlur(amount: number) {
+      // Extra texture reads per pixel, so Ringan goes without
+      gradingPass.uniforms.uSpeedBlur.value = quality === 'low' ? 0 : amount;
     },
     render() {
       renderer.info.autoReset = false;

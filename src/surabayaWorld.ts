@@ -49,6 +49,7 @@ export interface SurabayaWorld {
   mapData: SurabayaMapData;
   stars: StarCollectible[];
   resolveCircle: (x: number, z: number, radius: number) => { x: number; z: number };
+  castToWall: (ax: number, az: number, bx: number, bz: number) => number;
   setNightMode: (isNight: boolean) => void;
   setQuality: (q: GraphicsQuality) => void;
   setReflectionQuality: (q: ReflectionQuality) => void;
@@ -460,7 +461,7 @@ function createSpatialCollision(buildings: SurabayaBuilding[], bounds: SurabayaM
     }
   }
 
-  return (x: number, z: number, radius: number): { x: number; z: number } => {
+  const resolveCircle = (x: number, z: number, radius: number): { x: number; z: number } => {
     let rx = Math.max(bounds.minX + 6, Math.min(bounds.maxX - 6, x));
     let rz = Math.max(bounds.minZ + 6, Math.min(bounds.maxZ - 6, z));
 
@@ -515,6 +516,69 @@ function createSpatialCollision(buildings: SurabayaBuilding[], bounds: SurabayaM
 
     return { x: rx, z: rz };
   };
+
+  // How far along a -> b the first building wall is, as a fraction (1 = nothing in the way)
+  const castToWall = (ax: number, az: number, bx: number, bz: number): number => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    let nearest = 1;
+    const x0 = Math.floor(Math.min(ax, bx) / CELL);
+    const x1 = Math.floor(Math.max(ax, bx) / CELL);
+    const z0 = Math.floor(Math.min(az, bz) / CELL);
+    const z1 = Math.floor(Math.max(az, bz) / CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        for (const b of grid.get(key(cx, cz)) ?? []) {
+          const pts = b.pts;
+          const n = pts.length / 2;
+          for (let i = 0; i < n; i++) {
+            const j = (i + 1) % n;
+            const ex = pts[j * 2] - pts[i * 2];
+            const ez = pts[j * 2 + 1] - pts[i * 2 + 1];
+            const det = dx * ez - dz * ex;
+            if (Math.abs(det) < 1e-9) continue;
+            const ox = pts[i * 2] - ax;
+            const oz = pts[i * 2 + 1] - az;
+            const t = (ox * ez - oz * ex) / det;
+            const u = (ox * dz - oz * dx) / det;
+            if (t >= 0 && t < nearest && u >= 0 && u <= 1) nearest = t;
+          }
+        }
+      }
+    }
+    return nearest;
+  };
+
+  const isInsideBuilding = (x: number, z: number): boolean =>
+    (grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((b) => isInsidePolygon(x, z, b.pts));
+
+  return { resolveCircle, castToWall, isInsideBuilding };
+}
+
+function isInsidePolygon(x: number, z: number, pts: number[]): boolean {
+  let inside = false;
+  const n = pts.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const zi = pts[i * 2 + 1];
+    const zj = pts[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((pts[j * 2] - pts[i * 2]) * (z - zi)) / (zj - zi) + pts[i * 2]) inside = !inside;
+  }
+  return inside;
+}
+
+// True when a spot lies on a street's asphalt
+function isOnStreet(x: number, z: number, roads: SurabayaRoad[]): boolean {
+  for (const r of roads) {
+    if (r.t > 2) continue; // alleys are too narrow to matter
+    for (let i = 0; i < r.p.length - 2; i += 2) {
+      const dx = r.p[i + 2] - r.p[i];
+      const dz = r.p[i + 3] - r.p[i + 1];
+      const lenSq = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - r.p[i]) * dx + (z - r.p[i + 1]) * dz) / lenSq));
+      if (Math.hypot(x - r.p[i] - dx * t, z - r.p[i + 1] - dz * t) < r.w * 0.5) return true;
+    }
+  }
+  return false;
 }
 
 interface ChunkData {
@@ -532,10 +596,14 @@ interface ChunkData {
 export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
   const group = new THREE.Group();
   const mats = createSurabayaMaterials();
+  const { resolveCircle, castToWall, isInsideBuilding } = createSpatialCollision(mapData.buildings, mapData.meta.bounds);
+  // Trees and lamps may not stand on the asphalt or inside a building
+  const isBlockedSpot = (x: number, z: number) => isOnStreet(x, z, mapData.roads) || isInsideBuilding(x, z);
 
   // Large neutral ground plane covering the entire Surabaya basin
   const groundMat = new THREE.MeshStandardMaterial({ color: 0xbcb8ae, roughness: 0.94, metalness: 0.0 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), groundMat);
+  // Split into 60 m tiles: two kilometre-long triangles lose depth precision and flicker over the roads
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600, 60, 60), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(130, 0, 790);
   ground.receiveShadow = true;
@@ -685,10 +753,18 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
             const bz = z0 + uz * d;
             const side = ((Math.floor((stepAcc + d) / 24) % 2) === 0) ? 1 : -1;
             const off = (r.w * 0.5 + 1.0) * side;
-            lampPositions.push([bx + px * off, bz + pz * off, ang + (side > 0 ? Math.PI : 0)]);
+            const lampX = bx + px * off;
+            const lampZ = bz + pz * off;
+            if (!isBlockedSpot(lampX, lampZ)) {
+              lampPositions.push([lampX, lampZ, ang + (side > 0 ? Math.PI : 0)]);
+            }
             if (r.t === 0 && treePositions.length < 40) {
               const tOff = (r.w * 0.5 + 2.6) * (-side);
-              treePositions.push([bx + px * tOff, bz + pz * tOff, 0.85 + ((Math.abs(Math.floor(bx + bz)) % 5) * 0.1)]);
+              const treeX = bx + px * tOff;
+              const treeZ = bz + pz * tOff;
+              if (!isBlockedSpot(treeX, treeZ)) {
+                treePositions.push([treeX, treeZ, 0.85 + ((Math.abs(Math.floor(bx + bz)) % 5) * 0.1)]);
+              }
             }
             d += 24;
           }
@@ -891,8 +967,6 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
   wetRoadReflection.mesh.position.y = 0.048;
     group.add(wetRoadReflection.mesh);
 
-  const resolveCircle = createSpatialCollision(mapData.buildings, mapData.meta.bounds);
-
   let currentQuality: GraphicsQuality = 'medium';
   const focusPos = new THREE.Vector3(64, 0, 18);
   let lastChunkX = 9999;
@@ -948,6 +1022,7 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
     mapData,
     stars,
     resolveCircle,
+    castToWall,
     setNightMode(isNight: boolean) {
       mats.setNight(isNight);
       landmarks.setNight(isNight);
