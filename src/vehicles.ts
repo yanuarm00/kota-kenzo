@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COLORS, createCustomStudGeometry, createSignMaterial, plasticMat } from './palette';
 import { resolveCircleAABBs } from './character';
 import type { ColliderBox } from './world';
+import { buildVehicleHeadlightBeams } from './volumetrics';
 
 export type VehicleKind = 'car' | 'motorbike' | 'angkot';
 
@@ -29,6 +30,7 @@ export class ArcadeVehicle {
   private headlightMats: THREE.MeshStandardMaterial[] = [];
   private taillightMats: THREE.MeshStandardMaterial[] = [];
   private roofSignMats: THREE.MeshStandardMaterial[] = [];
+  private headlightBeams: THREE.Group | null = null;
 
   readonly maxSpeed: number;
   readonly maxReverse: number;
@@ -181,6 +183,13 @@ export class ArcadeVehicle {
       this.chassis.add(tl);
     }
 
+    // Volumetric headlight cones (visible in Night mode)
+    this.headlightBeams = buildVehicleHeadlightBeams([
+      { x: -0.68, y: 0.82, z: 2.12 },
+      { x: 0.68, y: 0.82, z: 2.12 },
+    ]);
+    this.chassis.add(this.headlightBeams);
+
     // 4 chunky wheels
     const wheelPositions: [number, number, boolean][] = [
       [-1.08, 1.25, true],
@@ -264,6 +273,10 @@ export class ArcadeVehicle {
 
     // Rider seat mount (so Kenzo sits visibly on the motorbike!)
     this.seatMount.position.set(0, 0.52, -0.22);
+
+    // Volumetric single headlight cone for Motor Bebek
+    this.headlightBeams = buildVehicleHeadlightBeams([{ x: 0, y: 1.3, z: 0.98 }], 6.2, 1.35);
+    this.chassis.add(this.headlightBeams);
 
     // 2 wheels (front steerable, rear fixed)
     const frontPivot = new THREE.Group();
@@ -360,6 +373,17 @@ export class ArcadeVehicle {
       tl.position.set(lx, 0.85, -2.22);
       this.chassis.add(tl);
     }
+
+    // Volumetric headlight cones for Angkot
+    this.headlightBeams = buildVehicleHeadlightBeams(
+      [
+        { x: -0.72, y: 0.85, z: 2.26 },
+        { x: 0.72, y: 0.85, z: 2.26 },
+      ],
+      7.8,
+      1.75
+    );
+    this.chassis.add(this.headlightBeams);
 
     // 4 wheels
     const wheelPositions: [number, number, boolean][] = [
@@ -490,6 +514,7 @@ export class ArcadeVehicle {
     for (const m of this.headlightMats) m.emissiveIntensity = isNight ? 3.4 : 0.7;
     for (const m of this.taillightMats) m.emissiveIntensity = isNight ? 2.8 : 0.65;
     for (const m of this.roofSignMats) m.emissiveIntensity = isNight ? 1.4 : 0.14;
+    if (this.headlightBeams) this.headlightBeams.visible = isNight;
   }
 
   syncTransform() {
