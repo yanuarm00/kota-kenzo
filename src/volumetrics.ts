@@ -101,8 +101,8 @@ export function buildStreetLampVolumetrics(lampPositions: [number, number][]): V
 
   // 1. Volumetric light cones hanging from every street lamp bulb (y = 4.9 -> ground)
   const coneHeight = 4.85;
-  const coneGeo = new THREE.ConeGeometry(2.85, coneHeight, 20, 1, true);
-  const coneMat = createVolumetricConeMaterial(0xffcf70, 0.36);
+  const coneGeo = new THREE.ConeGeometry(2.2, coneHeight, 20, 1, true);
+  const coneMat = createVolumetricConeMaterial(0xffcf70, 0.24);
 
   const coneInst = new THREE.InstancedMesh(coneGeo, coneMat, lampPositions.length);
   coneInst.frustumCulled = false;
@@ -113,7 +113,7 @@ export function buildStreetLampVolumetrics(lampPositions: [number, number][]): V
   const poolMat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(0xffc966) },
-      uOpacity: { value: 0.34 },
+      uOpacity: { value: 0.26 },
     },
     vertexShader: GroundPoolShader.vertexShader,
     fragmentShader: GroundPoolShader.fragmentShader,
@@ -152,9 +152,9 @@ export function buildStreetLampVolumetrics(lampPositions: [number, number][]): V
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
   const moteMat = new THREE.PointsMaterial({
     color: 0xffe49e,
-    size: 0.28,
+    size: 0.15,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.35,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -185,7 +185,7 @@ export function buildVehicleHeadlightBeams(
   radius = 1.65
 ): THREE.Group {
   const g = new THREE.Group();
-  const mat = createVolumetricConeMaterial(0xfff1c4, 0.34);
+  const mat = createVolumetricConeMaterial(0xfff1c4, 0.22);
 
   // ConeGeometry tip is at +Y/2, base at -Y/2. Rotate so tip is at local origin and base extends along +Z!
   const geo = new THREE.ConeGeometry(radius, length, 16, 1, true);

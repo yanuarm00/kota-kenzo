@@ -511,9 +511,9 @@ export class ArcadeVehicle {
   }
 
   setNightMode(isNight: boolean) {
-    for (const m of this.headlightMats) m.emissiveIntensity = isNight ? 3.4 : 0.7;
-    for (const m of this.taillightMats) m.emissiveIntensity = isNight ? 2.8 : 0.65;
-    for (const m of this.roofSignMats) m.emissiveIntensity = isNight ? 1.4 : 0.14;
+    for (const m of this.headlightMats) m.emissiveIntensity = isNight ? 1.9 : 0.65;
+    for (const m of this.taillightMats) m.emissiveIntensity = isNight ? 1.7 : 0.6;
+    for (const m of this.roofSignMats) m.emissiveIntensity = isNight ? 1.0 : 0.12;
     if (this.headlightBeams) this.headlightBeams.visible = isNight;
   }
 

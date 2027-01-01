@@ -744,14 +744,14 @@ export function buildCityWorld(): CityWorld {
       roadMat.roughness = isNight ? 0.38 : 0.92;
       roadMat.metalness = isNight ? 0.28 : 0.06;
 
-      // Emissive bloom boosts for Night mode
-      lampBulbMat.emissiveIntensity = isNight ? 3.2 : 0.55;
-      buildingWindowMat.emissiveIntensity = isNight ? 1.55 : 0.0;
+      // Emissive bloom boosts for Night mode (balanced so signs & lamps glow crisply without washout)
+      lampBulbMat.emissiveIntensity = isNight ? 1.65 : 0.5;
+      buildingWindowMat.emissiveIntensity = isNight ? 1.15 : 0.0;
       buildingWindowMat.color.setHex(isNight ? 0xfff3c4 : COLORS.windowGlass);
-      tuguTopMat.emissiveIntensity = isNight ? 1.8 : 0.3;
-      starMat.emissiveIntensity = isNight ? 1.6 : 0.35;
+      tuguTopMat.emissiveIntensity = isNight ? 1.35 : 0.3;
+      starMat.emissiveIntensity = isNight ? 1.2 : 0.35;
       for (const sm of signMaterials) {
-        sm.emissiveIntensity = isNight ? 1.35 : 0.14;
+        sm.emissiveIntensity = isNight ? 0.92 : 0.12;
       }
     },
     setReflectionQuality(q: ReflectionQuality) {

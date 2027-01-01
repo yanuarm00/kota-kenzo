@@ -239,22 +239,23 @@ export function buildProceduralInstancing(): InstancedCityExtras {
       [bc.x - 10.6, bc.z + 6, -Math.PI / 2],
     ];
     for (const [sx, sz, rot] of signSpots) {
-      // Skip park interior signs so Taman Kota stays leafy
-      if (bc.x === 18 && bc.z === -18 && rand() < 0.65) continue;
+      // Skip park interior & front of Warung Soto so main Indonesian signboards stay 100% unobstructed
+      if (bc.x === 18 && bc.z === -18) continue;
+      if (bc.x === -18 && bc.z === -18 && sz > -10) continue;
       const nCol = neonColors[Math.floor(rand() * neonColors.length)];
-      const yBase = 3.4 + rand() * 1.4;
+      const yBase = 3.2 + rand() * 1.0;
 
-      // Support bracket post
+      // Slim support post tucked near building edge
       dummy.position.set(sx, yBase * 0.5, sz);
       dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(0.16, yBase, 0.16);
+      dummy.scale.set(0.14, yBase, 0.14);
       dummy.updateMatrix();
       neonSignFrames.push({ matrix: dummy.matrix.clone(), color: COLORS.darkWheel });
 
-      // Glowing sign board
-      dummy.position.set(sx, yBase + 0.3, sz);
+      // Sleek glowing neon shop sign
+      dummy.position.set(sx, yBase + 0.25, sz);
       dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(1.45, 0.72, 0.22);
+      dummy.scale.set(1.05, 0.52, 0.18);
       dummy.updateMatrix();
       neonSignBoards.push({ matrix: dummy.matrix.clone(), color: nCol });
     }
@@ -418,14 +419,14 @@ export function buildProceduralInstancing(): InstancedCityExtras {
     instanceCount: totalInstances,
     setNightMode(isNight: boolean) {
       nightActive = isNight;
-      windowMat.emissiveIntensity = isNight ? 1.55 : 0.08;
+      windowMat.emissiveIntensity = isNight ? 1.05 : 0.06;
       windowMat.color.setHex(isNight ? 0xffffff : 0xbbe4ff);
-      neonMat.emissiveIntensity = isNight ? 2.1 : 0.2;
-      lanternMat.emissiveIntensity = isNight ? 2.2 : 0.3;
+      neonMat.emissiveIntensity = isNight ? 1.35 : 0.16;
+      lanternMat.emissiveIntensity = isNight ? 1.45 : 0.22;
     },
     update(_dt: number, elapsed: number) {
       if (lanternMesh && nightActive) {
-        lanternMat.emissiveIntensity = 2.0 + Math.sin(elapsed * 2.4) * 0.25;
+        lanternMat.emissiveIntensity = 1.4 + Math.sin(elapsed * 2.4) * 0.15;
       }
     },
   };

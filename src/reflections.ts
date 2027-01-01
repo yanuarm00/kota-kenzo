@@ -165,13 +165,13 @@ export function createWetRoadReflection(): WetRoadReflection {
       reflector.visible = false;
       return;
     }
-    // In daytime, only show subtle sheen on High; at night, show full wet mirror on Medium & High
-    if (!isNight && quality !== 'high') {
+    // Daytime stays dry & bright; Night activates the wet mirror planar reflection on Medium & High
+    if (!isNight) {
       reflector.visible = false;
       return;
     }
     reflector.visible = true;
-    mat.uniforms.uWetness.value = isNight ? 0.82 : 0.14;
+    mat.uniforms.uWetness.value = 0.76;
   };
 
   syncVisibility();

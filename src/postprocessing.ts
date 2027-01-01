@@ -13,6 +13,7 @@ export interface PostProcessingPipeline {
   setQuality: (quality: GraphicsQuality) => void;
   resize: (width: number, height: number) => void;
   render: () => void;
+  getFrameStats: () => { drawCalls: number; triangles: number };
 }
 
 // Technique 6: Filmic Color Grading (contrast S-curve, saturation, warm/cool split toning, vignette)
@@ -110,16 +111,16 @@ export function createPostProcessing(
     bloomPass.setSize(bw, bh);
 
     if (isNight) {
-      bloomPass.threshold = 0.56;
-      bloomPass.strength = quality === 'low' ? 0.65 : 0.88;
-      bloomPass.radius = 0.58;
+      bloomPass.threshold = 0.82;
+      bloomPass.strength = quality === 'low' ? 0.34 : 0.44;
+      bloomPass.radius = 0.46;
 
-      gradingPass.uniforms.uContrast.value = 1.1;
-      gradingPass.uniforms.uSaturation.value = 1.16;
-      gradingPass.uniforms.uLift.value = 0.025;
-      gradingPass.uniforms.uShadowTint.value.set(0.84, 0.95, 1.16);
-      gradingPass.uniforms.uHighlightTint.value.set(1.12, 1.01, 0.86);
-      gradingPass.uniforms.uVignette.value = 0.3;
+      gradingPass.uniforms.uContrast.value = 1.12;
+      gradingPass.uniforms.uSaturation.value = 1.18;
+      gradingPass.uniforms.uLift.value = 0.015;
+      gradingPass.uniforms.uShadowTint.value.set(0.82, 0.94, 1.18);
+      gradingPass.uniforms.uHighlightTint.value.set(1.1, 1.01, 0.88);
+      gradingPass.uniforms.uVignette.value = 0.32;
     } else {
       bloomPass.threshold = 0.92;
       bloomPass.strength = quality === 'low' ? 0.14 : 0.22;
@@ -158,7 +159,15 @@ export function createPostProcessing(
       applySettings();
     },
     render() {
+      renderer.info.autoReset = false;
+      renderer.info.reset();
       composer.render();
+    },
+    getFrameStats() {
+      return {
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+      };
     },
   };
 }

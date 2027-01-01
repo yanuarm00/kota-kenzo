@@ -216,11 +216,11 @@ function applyTimeOfDay(night: boolean, showNotice = false) {
     scene.fog = new THREE.Fog(0x132242, 52, 142);
     hemi.color.setHex(0x4b77be);
     hemi.groundColor.setHex(0x1b2436);
-    hemi.intensity = 0.82;
+    hemi.intensity = 0.62;
     sun.color.setHex(0x9ec5ff);
-    sun.intensity = 0.68;
+    sun.intensity = 0.52;
     sun.position.set(-38, 56, -32);
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 0.95;
     cloudGroup.visible = false;
     nightSkyGroup.visible = true;
 
@@ -539,8 +539,8 @@ requestAnimationFrame(tick);
       instances: world.instanceCount,
       playerPos: player.position.toArray(),
       starsCollected,
-      drawCalls: renderer.info.render.calls,
-      triangles: renderer.info.render.triangles,
+      drawCalls: post.getFrameStats().drawCalls,
+      triangles: post.getFrameStats().triangles,
       vehicles: vehicles.map((v) => ({
         id: v.id,
         pos: v.position.toArray(),
