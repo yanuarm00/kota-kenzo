@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COLORS, createCustomStudGeometry, createSignMaterial, plasticMat } from './palette';
 import { buildProceduralInstancing } from './instancing';
 import { getAsphaltTextures } from './textures';
+import { createWetRoadReflection, type ReflectionQuality } from './reflections';
 
 export interface ColliderBox {
   minX: number;
@@ -26,6 +27,7 @@ export interface CityWorld {
   instanceCount: number;
   lampPositions: [number, number][];
   setNightMode: (isNight: boolean) => void;
+  setReflectionQuality: (q: ReflectionQuality) => void;
   update: (dt: number, elapsed: number) => void;
 }
 
@@ -670,6 +672,10 @@ export function buildCityWorld(): CityWorld {
     stars.push({ mesh: sg, x: sx, z: sz, collected: false, baseY });
   }
 
+  // === PLANAR WET ROAD REFLECTION (1 shared pass for the entire 3x3 road grid) ===
+  const wetRoadReflection = createWetRoadReflection();
+  group.add(wetRoadReflection.mesh);
+
   // === PROCEDURAL INSTANCING (Skyline, signs, awnings, planters, bollards, lanterns) ===
   const instancedExtras = buildProceduralInstancing();
   group.add(instancedExtras.group);
@@ -690,14 +696,19 @@ export function buildCityWorld(): CityWorld {
     lampPositions,
     setNightMode(isNight: boolean) {
       instancedExtras.setNightMode(isNight);
+      wetRoadReflection.setNightMode(isNight);
       // Wet road PBR at night: darker damp asphalt, glossy puddle roughness
       roadMat.color.setHex(isNight ? 0x6f7b8e : 0xbec5d0);
       roadMat.roughness = isNight ? 0.38 : 0.92;
       roadMat.metalness = isNight ? 0.28 : 0.06;
     },
+    setReflectionQuality(q: ReflectionQuality) {
+      wetRoadReflection.setQuality(q);
+    },
     update(dt: number, elapsed: number) {
       tuguTop.rotation.y += dt * 1.1;
       instancedExtras.update(dt, elapsed);
+      wetRoadReflection.update(elapsed);
       for (const s of stars) {
         if (s.collected) continue;
         s.mesh.rotation.y += dt * 2.2;
