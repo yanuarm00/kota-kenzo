@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSurabayaMaterials } from './facades';
+import { createSurabayaLandmarks } from './landmarks';
+import { createSurabayaTraffic } from './traffic';
 import { createWetRoadReflection, type ReflectionQuality } from './reflections';
 import type { GraphicsQuality } from './postprocessing';
 
@@ -210,9 +213,38 @@ function appendFlatPolygon(b: GeomBucket, pts: number[], y: number, uvScale = 0.
   }
 }
 
+const AWNING_PALETTE: [number, number, number][] = [
+  [0.78, 0.22, 0.18], // warm red
+  [0.14, 0.45, 0.32], // emerald green
+  [0.15, 0.35, 0.58], // navy blue
+  [0.84, 0.46, 0.14], // warm amber
+  [0.58, 0.22, 0.26], // maroon
+];
+
+interface ChunkDetailBuckets {
+  shopfront: GeomBucket;
+  roof: GeomBucket;
+  tileRoof: GeomBucket;
+  cornice: GeomBucket;
+  awning: GeomBucket;
+  sign: GeomBucket;
+  waterTanksBlue: Array<[number, number, number]>;
+  waterTanksOrange: Array<[number, number, number]>;
+}
+
+function isLandmarkFootprint(cx: number, cz: number): boolean {
+  // Gedung Siola (WAY 358689843)
+  if (cx >= -66 && cx <= 8 && cz >= 1130 && cz <= 1185) return true;
+  // Hotel Majapahit (WAY 880729296)
+  if (cx >= 150 && cx <= 216 && cz >= 1500 && cz <= 1566) return true;
+  // Museum Sepuluh Nopember (WAY 35600960)
+  if (cx >= -28 && cx <= 46 && cz >= -72 && cz <= -20) return true;
+  return false;
+}
+
 function appendBuilding(
   wallBucket: GeomBucket,
-  roofBucket: GeomBucket | null,
+  detail: ChunkDetailBuckets | null,
   pts: number[],
   h: number,
   seed: number,
@@ -221,14 +253,35 @@ function appendBuilding(
   const n = pts.length / 2;
   if (n < 3) return;
 
+  let cx = 0, cz = 0;
+  for (let i = 0; i < n; i++) {
+    cx += pts[i * 2];
+    cz += pts[i * 2 + 1];
+  }
+  cx /= n;
+  cz /= n;
+  if (!isLod && isLandmarkFootprint(cx, cz)) return;
+
   // Deterministic subtle tint per building
   const tint = 0.88 + ((seed % 19) / 19) * 0.16;
   const rTop = tint;
   const gTop = tint * (0.97 + ((seed % 7) / 7) * 0.04);
   const bTop = tint * (0.94 + ((seed % 11) / 11) * 0.06);
-  const aoBot = 0.68;
+  const aoBot = 0.72;
   const cTop: [number, number, number] = [rTop, gTop, bTop];
   const cBot: [number, number, number] = [rTop * aoBot, gTop * aoBot, bTop * aoBot];
+
+  const hasShopfront = !isLod && detail !== null && h >= 5.2 && (seed % 5) !== 0;
+  const shopH = hasShopfront ? 3.5 : 0;
+  const pitchedRoof = !isLod && detail !== null && h <= 9.6 && (seed % 3) === 0;
+  const awnCol = AWNING_PALETTE[seed % AWNING_PALETTE.length];
+  const signIdx = seed % 8;
+  const sCol = signIdx % 2;
+  const sRow = Math.floor(signIdx / 2);
+  const su0 = sCol * 0.5 + 0.01;
+  const su1 = (sCol + 1) * 0.5 - 0.01;
+  const sv1 = 1 - sRow * 0.25 - 0.01;
+  const sv0 = 1 - (sRow + 1) * 0.25 + 0.01;
 
   let uAcc = 0;
   for (let i = 0; i < n; i++) {
@@ -244,114 +297,125 @@ function appendBuilding(
     const nx = dz / len;
     const nz = -dx / len;
 
-    const u0 = uAcc / 12.0;
-    const u1 = (uAcc + len) / 12.0;
+    const u0 = uAcc / 14.0;
+    const u1 = (uAcc + len) / 14.0;
     uAcc += len;
-    const vTop = h / 13.5;
 
-    // Outward-facing wall quad
-    pushTri(wallBucket, x0, 0, z0, u0, 0, x1, h, z1, u1, vTop, x1, 0, z1, u1, 0, nx, 0, nz, cBot, cTop, cBot);
-    pushTri(wallBucket, x0, 0, z0, u0, 0, x0, h, z0, u0, vTop, x1, h, z1, u1, vTop, nx, 0, nz, cBot, cTop, cTop);
-  }
+    // Ground-floor shopfront band (rolling doors + glass display)
+    if (hasShopfront && detail) {
+      const sfU1 = len / 14.0;
+      pushTri(detail.shopfront, x0, 0, z0, 0, 0, x1, shopH, z1, sfU1, 1, x1, 0, z1, sfU1, 0, nx, 0, nz);
+      pushTri(detail.shopfront, x0, 0, z0, 0, 0, x0, shopH, z0, 0, 1, x1, shopH, z1, sfU1, 1, nx, 0, nz);
 
-  // Roof cap
-  const targetRoof = isLod ? wallBucket : roofBucket;
-  if (targetRoof) {
-    const contour: THREE.Vector2[] = [];
-    for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(pts[i * 2], pts[i * 2 + 1]));
-    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
-    const rc: [number, number, number] = [rTop * 0.85, gTop * 0.85, bTop * 0.85];
-    for (const f of faces) {
-      const a = contour[f[0]];
-      const b2 = contour[f[1]];
-      const c = contour[f[2]];
-      const crossY = (b2.y - a.y) * (c.x - a.x) - (b2.x - a.x) * (c.y - a.y);
-      if (crossY >= 0) {
-        pushTri(targetRoof, a.x, h, a.y, a.x * 0.1, a.y * 0.1, b2.x, h, b2.y, b2.x * 0.1, b2.y * 0.1, c.x, h, c.y, c.x * 0.1, c.y * 0.1, 0, 1, 0, rc, rc, rc);
-      } else {
-        pushTri(targetRoof, a.x, h, a.y, a.x * 0.1, a.y * 0.1, c.x, h, c.y, c.x * 0.1, c.y * 0.1, b2.x, h, b2.y, b2.x * 0.1, b2.y * 0.1, 0, 1, 0, rc, rc, rc);
+      // Sloped 3D awning / kanopi & colorful Indonesian shop sign on wide facades (len >= 5m)
+      if (len >= 5.0 && (i % 2 === 0 || len >= 9.0)) {
+        const inset = Math.min(0.6, len * 0.08);
+        const ux = dx / len, uz = dz / len;
+        const ax0 = x0 + ux * inset, az0 = z0 + uz * inset;
+        const ax1 = x1 - ux * inset, az1 = z1 - uz * inset;
+        const depth = 1.25;
+        const yBack = shopH + 0.08;
+        const yFront = shopH - 0.52;
+        const fx0 = ax0 + nx * depth, fz0 = az0 + nz * depth;
+        const fx1 = ax1 + nx * depth, fz1 = az1 + nz * depth;
+
+        // Top sloped awning quad
+        pushTri(detail.awning, ax0, yBack, az0, 0, 0, fx1, yFront, fz1, 1, 1, fx0, yFront, fz0, 0, 1, nx * 0.4, 0.9, nz * 0.4, awnCol, awnCol, awnCol);
+        pushTri(detail.awning, ax0, yBack, az0, 0, 0, ax1, yBack, az1, 1, 0, fx1, yFront, fz1, 1, 1, nx * 0.4, 0.9, nz * 0.4, awnCol, awnCol, awnCol);
+        // Front valance lip
+        pushTri(detail.awning, fx0, yFront - 0.24, fz0, 0, 0, fx1, yFront, fz1, 1, 1, fx1, yFront - 0.24, fz1, 1, 0, nx, 0, nz, awnCol, awnCol, awnCol);
+        pushTri(detail.awning, fx0, yFront - 0.24, fz0, 0, 0, fx0, yFront, fz0, 0, 1, fx1, yFront, fz1, 1, 1, nx, 0, nz, awnCol, awnCol, awnCol);
+
+        // Colorful Indonesian shop sign board mounted right above the awning
+        if (len >= 5.8 && (seed + i) % 3 !== 0) {
+          const signW = Math.min(len - 1.2, 5.2);
+          const midX = (x0 + x1) * 0.5 + nx * 0.22;
+          const midZ = (z0 + z1) * 0.5 + nz * 0.22;
+          const sx0 = midX - ux * (signW * 0.5), sz0 = midZ - uz * (signW * 0.5);
+          const sx1 = midX + ux * (signW * 0.5), sz1 = midZ + uz * (signW * 0.5);
+          const sy0 = shopH + 0.24;
+          const sy1 = sy0 + 1.15;
+          pushTri(detail.sign, sx0, sy0, sz0, su1, sv0, sx1, sy1, sz1, su0, sv1, sx1, sy0, sz1, su0, sv0, nx, 0, nz);
+          pushTri(detail.sign, sx0, sy0, sz0, su1, sv0, sx0, sy1, sz0, su1, sv1, sx1, sy1, sz1, su0, sv1, nx, 0, nz);
+        }
+      }
+    }
+
+    // Upper facade walls (from shopH to h)
+    const wallH = Math.max(0.5, h - shopH);
+    const vTop = wallH / 13.5;
+    pushTri(wallBucket, x0, shopH, z0, u0, 0, x1, h, z1, u1, vTop, x1, shopH, z1, u1, 0, nx, 0, nz, cBot, cTop, cBot);
+    pushTri(wallBucket, x0, shopH, z0, u0, 0, x0, h, z0, u0, vTop, x1, h, z1, u1, vTop, nx, 0, nz, cBot, cTop, cTop);
+
+    // 3D protruding roof cornice / parapet band + occasional upper balcony ledge
+    if (!isLod && detail && len >= 3.0) {
+      const cOut = 0.34;
+      const cx0 = x0 + nx * cOut, cz0 = z0 + nz * cOut;
+      const cx1 = x1 + nx * cOut, cz1 = z1 + nz * cOut;
+      const cy0 = h - 0.32;
+      const cy1 = h + 0.38;
+      // Front face of cornice parapet
+      pushTri(detail.cornice, cx0, cy0, cz0, 0, 0, cx1, cy1, cz1, 1, 1, cx1, cy0, cz1, 1, 0, nx, 0, nz);
+      pushTri(detail.cornice, cx0, cy0, cz0, 0, 0, cx0, cy1, cz0, 0, 1, cx1, cy1, cz1, 1, 1, nx, 0, nz);
+      // Top cap of cornice
+      pushTri(detail.cornice, x0, cy1, z0, 0, 0, cx1, cy1, cz1, 1, 1, cx0, cy1, cz0, 0, 1, 0, 1, 0);
+      pushTri(detail.cornice, x0, cy1, z0, 0, 0, x1, cy1, z1, 1, 0, cx1, cy1, cz1, 1, 1, 0, 1, 0);
+
+      // 3D Balcony slab on floor 2 for 3+ story ruko
+      if (h >= 10.5 && len >= 6.0 && i === 0 && (seed % 2 === 0)) {
+        const by = 6.9;
+        const bOut = 0.95;
+        const bx0 = x0 + nx * bOut, bz0 = z0 + nz * bOut;
+        const bx1 = x1 + nx * bOut, bz1 = z1 + nz * bOut;
+        pushTri(detail.cornice, x0, by, z0, 0, 0, bx1, by, bz1, 1, 1, bx0, by, bz0, 0, 1, 0, 1, 0);
+        pushTri(detail.cornice, x0, by, z0, 0, 0, x1, by, z1, 1, 0, bx1, by, bz1, 1, 1, 0, 1, 0);
+        // Balcony railing parapet
+        pushTri(detail.cornice, bx0, by, bz0, 0, 0, bx1, by + 0.85, bz1, 1, 1, bx1, by, bz1, 1, 0, nx, 0, nz);
+        pushTri(detail.cornice, bx0, by, bz0, 0, 0, bx0, by + 0.85, bz0, 0, 1, bx1, by + 0.85, bz1, 1, 1, nx, 0, nz);
       }
     }
   }
-}
 
-// Build iconic Surabaya Tugu Pahlawan obelisk monument at (0, 0)
-function buildTuguPahlawanLandmark(): { group: THREE.Group; setNightMode: (n: boolean) => void } {
-  const g = new THREE.Group();
-  g.name = 'tugu-pahlawan';
-
-  const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf0ece3, roughness: 0.45, metalness: 0.08 });
-  const graniteMat = new THREE.MeshStandardMaterial({ color: 0xc2bdb4, roughness: 0.65, metalness: 0.05 });
-  const bronzeMat = new THREE.MeshStandardMaterial({ color: 0x9b7a46, roughness: 0.35, metalness: 0.65 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf2c94c, roughness: 0.25, metalness: 0.78 });
-
-  // Ceremonial paved plaza
-  const plaza = new THREE.Mesh(new THREE.CylinderGeometry(28, 29, 0.22, 32), graniteMat);
-  plaza.position.y = 0.11;
-  plaza.receiveShadow = true;
-  g.add(plaza);
-
-  // Stepped octagonal plinth (3 tiers)
-  const tiers = [
-    { r: 11.5, h: 0.7, y: 0.55 },
-    { r: 8.6, h: 0.9, y: 1.35 },
-    { r: 5.8, h: 1.5, y: 2.55 },
-  ];
-  for (const t of tiers) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(t.r * 0.96, t.r, t.h, 8), marbleMat);
-    m.position.y = t.y;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    g.add(m);
+  // Roof: either pitched terracotta tile roof (for ~33% of 1-2 story buildings) or flat concrete roof
+  if (pitchedRoof && detail) {
+    const apexY = h + Math.min(3.2, Math.max(1.6, h * 0.28));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const x0 = pts[i * 2], z0 = pts[i * 2 + 1];
+      const x1 = pts[j * 2], z1 = pts[j * 2 + 1];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const ex = (x0 + x1) * 0.5 - cx;
+      const ez = (z0 + z1) * 0.5 - cz;
+      const d = Math.hypot(ex, ez) || 1;
+      const nx = (ex / d) * 0.55;
+      const nz = (ez / d) * 0.55;
+      pushTri(detail.tileRoof, x0, h + 0.25, z0, 0, 0, x1, h + 0.25, z1, len * 0.25, 0, cx, apexY, cz, len * 0.125, 1.2, nx, 0.83, nz);
+    }
+  } else {
+    const targetRoof = isLod ? wallBucket : (detail ? detail.roof : null);
+    if (targetRoof) {
+      const contour: THREE.Vector2[] = [];
+      for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(pts[i * 2], pts[i * 2 + 1]));
+      const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+      const rc: [number, number, number] = [rTop * 0.85, gTop * 0.85, bTop * 0.85];
+      for (const f of faces) {
+        const a = contour[f[0]];
+        const b2 = contour[f[1]];
+        const c = contour[f[2]];
+        const crossY = (b2.y - a.y) * (c.x - a.x) - (b2.x - a.x) * (c.y - a.y);
+        if (crossY >= 0) {
+          pushTri(targetRoof, a.x, h, a.y, a.x * 0.1, a.y * 0.1, b2.x, h, b2.y, b2.x * 0.1, b2.y * 0.1, c.x, h, c.y, c.x * 0.1, c.y * 0.1, 0, 1, 0, rc, rc, rc);
+        } else {
+          pushTri(targetRoof, a.x, h, a.y, a.x * 0.1, a.y * 0.1, c.x, h, c.y, c.x * 0.1, c.y * 0.1, b2.x, h, b2.y, b2.x * 0.1, b2.y * 0.1, 0, 1, 0, rc, rc, rc);
+        }
+      }
+      // Occasional Indonesian rooftop water tank (toren biru/oranye) on flat roofs
+      if (!isLod && detail && h >= 6.5 && (seed % 7) === 0) {
+        if (seed % 2 === 0) detail.waterTanksBlue.push([cx, h, cz]);
+        else detail.waterTanksOrange.push([cx, h, cz]);
+      }
+    }
   }
-
-  // Bronze relief collar at base of obelisk
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 2.2, 10), bronzeMat);
-  collar.position.y = 4.4;
-  collar.castShadow = true;
-  g.add(collar);
-
-  // Iconic fluted tapering obelisk spire (10 flutes for 10 November!)
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 2.8, 30.0, 10), marbleMat);
-  spire.position.y = 20.5;
-  spire.castShadow = true;
-  spire.receiveShadow = true;
-  g.add(spire);
-
-  // Sculpted apex dome + flame finial
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(1.0, 3.2, 10), goldMat);
-  cap.position.y = 37.1;
-  g.add(cap);
-
-  // Twin Indonesian Merah-Putih flagpoles flanking the east approach (facing Jl. Pahlawan)
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.3, metalness: 0.75 });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.6 });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.6 });
-  for (const fz of [-10, 10]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 12, 8), poleMat);
-    pole.position.set(22, 6, fz);
-    g.add(pole);
-    const flagTop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 0.06), redMat);
-    flagTop.position.set(23.3, 11.4, fz);
-    g.add(flagTop);
-    const flagBot = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 0.06), whiteMat);
-    flagBot.position.set(23.3, 10.65, fz);
-    g.add(flagBot);
-  }
-
-  // Warm uplights at night
-  const uplight = new THREE.PointLight(0xffe0a3, 0, 55, 1.4);
-  uplight.position.set(6, 6, 6);
-  g.add(uplight);
-
-  return {
-    group: g,
-    setNightMode(isNight: boolean) {
-      uplight.intensity = isNight ? 55 : 0;
-      marbleMat.emissive.setHex(isNight ? 0x3b3224 : 0x000000);
-      marbleMat.emissiveIntensity = isNight ? 0.38 : 0;
-    },
-  };
 }
 
 // Building polygon spatial hash for fast O(1) collision
@@ -482,7 +546,7 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
   for (const pk of mapData.parks) appendFlatPolygon(parkBucket, pk.p, 0.02, 0.04);
   const parkGeo = bucketToGeometry(parkBucket);
   if (parkGeo) {
-    const parkMesh = new THREE.Mesh(parkGeo, mats.parkMaterial);
+    const parkMesh = new THREE.Mesh(parkGeo, mats.parkGrass);
     parkMesh.receiveShadow = true;
     group.add(parkMesh);
   }
@@ -491,13 +555,17 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
   for (const wt of mapData.waters) appendFlatPolygon(waterBucket, wt.p, 0.012, 0.02);
   const waterGeo = bucketToGeometry(waterBucket);
   if (waterGeo) {
-    const waterMesh = new THREE.Mesh(waterGeo, mats.waterMaterial);
+    const waterMesh = new THREE.Mesh(waterGeo, mats.water);
     group.add(waterMesh);
   }
 
-  // Tugu Pahlawan landmark at origin (0, 0)
-  const tugu = buildTuguPahlawanLandmark();
-  group.add(tugu.group);
+  // Recognizable Surabaya Landmarks (Tugu Pahlawan + Plaza + Museum 10 Nov + Gedung Siola + Hotel Majapahit)
+  const landmarks = createSurabayaLandmarks(mats.tileRoof);
+  group.add(landmarks.group);
+
+  // Intersections (zebra crossings, animated traffic lights) & gentle kid-friendly NPC traffic
+  const traffic = createSurabayaTraffic();
+  group.add(traffic.group);
 
   // Shared materials for trees & street lamps
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.9 });
@@ -551,9 +619,19 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
   // Reusable small geometries for chunk instanced trees & lamps
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.8, 7);
   trunkGeo.translate(0, 1.4, 0);
-  const foliageGeo = new THREE.IcosahedronGeometry(1.9, 1);
-  foliageGeo.scale(1.1, 0.85, 1.1);
-  foliageGeo.translate(0, 3.8, 0);
+  const lobe1 = new THREE.IcosahedronGeometry(1.75, 1);
+  lobe1.scale(1.35, 0.72, 1.25);
+  lobe1.translate(0, 4.1, 0);
+  const lobe2 = new THREE.IcosahedronGeometry(1.35, 1);
+  lobe2.scale(1.2, 0.68, 1.15);
+  lobe2.translate(1.25, 3.65, 0.55);
+  const lobe3 = new THREE.IcosahedronGeometry(1.3, 1);
+  lobe3.scale(1.15, 0.7, 1.2);
+  lobe3.translate(-1.15, 3.75, -0.65);
+  const foliageGeo = mergeGeometries([lobe1, lobe2, lobe3], false)!;
+  lobe1.dispose(); lobe2.dispose(); lobe3.dispose();
+  const tankGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.35, 9);
+  tankGeo.translate(0, 0.68, 0);
 
   const poleGeo = new THREE.CylinderGeometry(0.07, 0.11, 6.2, 6);
   poleGeo.translate(0, 3.1, 0);
@@ -565,8 +643,17 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
     const sidewalkBucket = makeBucket(false);
     const roadBucket = makeBucket(false);
     const laneBucket = makeBucket(false);
-    const wallBuckets = mats.wallMaterials.map(() => makeBucket(true));
-    const roofBucket = makeBucket(true);
+    const wallBuckets = mats.facades.map(() => makeBucket(true));
+    const detail: ChunkDetailBuckets = {
+      shopfront: makeBucket(false),
+      roof: makeBucket(true),
+      tileRoof: makeBucket(false),
+      cornice: makeBucket(false),
+      awning: makeBucket(true),
+      sign: makeBucket(false),
+      waterTanksBlue: [],
+      waterTanksOrange: [],
+    };
 
     const treePositions: Array<[number, number, number]> = [];
     const lampPositions: Array<[number, number, number]> = [];
@@ -621,40 +708,87 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
     }
 
     for (const b of c.buildings) {
-      const st = Math.max(0, Math.min(mats.wallMaterials.length - 1, b.s));
-      appendBuilding(wallBuckets[st], roofBucket, b.p, b.h, b.id, false);
+      const st = Math.abs(b.id) % Math.min(5, mats.facades.length);
+      appendBuilding(wallBuckets[st], detail, b.p, b.h, b.id, false);
     }
 
     const swGeo = bucketToGeometry(sidewalkBucket);
     if (swGeo) {
-      const m = new THREE.Mesh(swGeo, mats.sidewalkMaterial);
+      const m = new THREE.Mesh(swGeo, mats.sidewalk);
       m.receiveShadow = true;
       cg.add(m);
     }
     const rdGeo = bucketToGeometry(roadBucket);
     if (rdGeo) {
-      const m = new THREE.Mesh(rdGeo, mats.roadMaterial);
+      const m = new THREE.Mesh(rdGeo, mats.asphalt);
       m.receiveShadow = true;
       cg.add(m);
     }
     const lnGeo = bucketToGeometry(laneBucket);
     if (lnGeo) {
-      cg.add(new THREE.Mesh(lnGeo, mats.laneMarkingMaterial));
+      cg.add(new THREE.Mesh(lnGeo, mats.laneMarking));
     }
     wallBuckets.forEach((wb, idx) => {
       const g = bucketToGeometry(wb);
       if (g) {
-        const m = new THREE.Mesh(g, mats.wallMaterials[idx]);
+        const m = new THREE.Mesh(g, mats.facades[idx]);
         m.castShadow = true;
         m.receiveShadow = true;
         cg.add(m);
       }
     });
-    const rfGeo = bucketToGeometry(roofBucket);
+    const rfGeo = bucketToGeometry(detail.roof);
     if (rfGeo) {
-      const m = new THREE.Mesh(rfGeo, mats.roofMaterial);
+      const m = new THREE.Mesh(rfGeo, mats.roof);
       m.receiveShadow = true;
       cg.add(m);
+    }
+    const trGeo = bucketToGeometry(detail.tileRoof);
+    if (trGeo) {
+      const m = new THREE.Mesh(trGeo, mats.tileRoof);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      cg.add(m);
+    }
+    const sfGeo = bucketToGeometry(detail.shopfront);
+    if (sfGeo) {
+      const m = new THREE.Mesh(sfGeo, mats.shopfront);
+      m.receiveShadow = true;
+      cg.add(m);
+    }
+    const cnGeo = bucketToGeometry(detail.cornice);
+    if (cnGeo) {
+      const m = new THREE.Mesh(cnGeo, mats.cornice);
+      m.castShadow = true;
+      cg.add(m);
+    }
+    const awGeo = bucketToGeometry(detail.awning);
+    if (awGeo) {
+      const m = new THREE.Mesh(awGeo, mats.awningMat);
+      m.castShadow = true;
+      cg.add(m);
+    }
+    const sgGeo = bucketToGeometry(detail.sign);
+    if (sgGeo) {
+      cg.add(new THREE.Mesh(sgGeo, mats.shopSignAtlas));
+    }
+    if (detail.waterTanksBlue.length > 0) {
+      const inst = new THREE.InstancedMesh(tankGeo, mats.waterTankBlue, detail.waterTanksBlue.length);
+      const d = new THREE.Object3D();
+      detail.waterTanksBlue.forEach(([x, y, z], i) => {
+        d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.setScalar(1); d.updateMatrix();
+        inst.setMatrixAt(i, d.matrix);
+      });
+      cg.add(inst);
+    }
+    if (detail.waterTanksOrange.length > 0) {
+      const inst = new THREE.InstancedMesh(tankGeo, mats.waterTankOrange, detail.waterTanksOrange.length);
+      const d = new THREE.Object3D();
+      detail.waterTanksOrange.forEach(([x, y, z], i) => {
+        d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.setScalar(1); d.updateMatrix();
+        inst.setMatrixAt(i, d.matrix);
+      });
+      cg.add(inst);
     }
 
     // Instanced trees for this chunk (2 draw calls)
@@ -702,14 +836,14 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
     }
     const g = bucketToGeometry(lodBucket);
     if (g) {
-      cg.add(new THREE.Mesh(g, mats.lodMaterial));
+      cg.add(new THREE.Mesh(g, mats.lodBlock));
     }
     const roadBucket = makeBucket(false);
     for (const r of c.roads) {
       if (r.t <= 1) appendRibbon(roadBucket, r.p, r.w, 0.032, 0.1, false);
     }
     const rg = bucketToGeometry(roadBucket);
-    if (rg) cg.add(new THREE.Mesh(rg, mats.roadMaterial));
+    if (rg) cg.add(new THREE.Mesh(rg, mats.asphalt));
     return cg;
   };
 
@@ -760,6 +894,7 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
   const resolveCircle = createSpatialCollision(mapData.buildings, mapData.meta.bounds);
 
   let currentQuality: GraphicsQuality = 'medium';
+  const focusPos = new THREE.Vector3(64, 0, 18);
   let lastChunkX = 9999;
   let lastChunkZ = 9999;
   let nearCount = 0;
@@ -772,7 +907,7 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
     lastChunkX = pcx;
     lastChunkZ = pcz;
 
-    const nearR = currentQuality === 'low' ? 1 : 2;
+    const nearR = 1;
     const farR = currentQuality === 'low' ? 2 : 3;
 
     nearCount = 0;
@@ -814,8 +949,9 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
     stars,
     resolveCircle,
     setNightMode(isNight: boolean) {
-      mats.setNightMode(isNight);
-      tugu.setNightMode(isNight);
+      mats.setNight(isNight);
+      landmarks.setNight(isNight);
+      traffic.setNight(isNight);
       wetRoadReflection.setNightMode(isNight);
       lampHeadMat.emissiveIntensity = isNight ? 2.6 : 0.1;
       groundMat.color.setHex(isNight ? 0x2a3140 : 0xbcb8ae);
@@ -834,6 +970,8 @@ export function buildSurabayaWorld(mapData: SurabayaMapData): SurabayaWorld {
       wetRoadReflection.mesh.position.x = Math.round(focusX / 4) * 4;
       wetRoadReflection.mesh.position.z = Math.round(focusZ / 4) * 4;
       wetRoadReflection.update(elapsed);
+      focusPos.set(focusX, 0, focusZ);
+      traffic.update(dt, elapsed, focusPos);
 
       for (const s of stars) {
         if (!s.collected) {
