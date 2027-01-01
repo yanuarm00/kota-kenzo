@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#5DB3EE" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23D7261E'/%3E%3Crect x='10' y='10' width='44' height='14' rx='5' fill='%23F2C230'/%3E%3Ctext x='32' y='49' font-size='28' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3EK%3C/text%3E%3C/svg%3E" />
-    <title>Kota Kenzo — Petualangan Balok Surabaya</title>
+    <title>Kota Kenzo — Jelajah Surabaya</title>
   </head>
   <body>
     <div id="app">
@@ -40,6 +40,15 @@
           <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="Layar Penuh">⛶ Penuh</button>
         </div>
       </div>
+
+      <!-- Minimap -->
+      <div id="minimap-wrap" aria-label="Peta Mini Surabaya">
+        <canvas id="minimap-canvas" width="136" height="136"></canvas>
+        <div id="minimap-label">Tugu Pahlawan · Surabaya</div>
+      </div>
+
+      <!-- OSM Attribution -->
+      <div id="osm-attrib">© OpenStreetMap contributors</div>
 
       <!-- Toast / Prompt -->
       <div id="toast" class="toast hidden"></div>
@@ -94,11 +103,11 @@
       <!-- Start Overlay -->
       <div id="start-overlay">
         <div class="start-card">
-          <div class="badge-surabaya">KOTA BALOK MAINAN · SURABAYA</div>
+          <div class="badge-surabaya">PETA SURABAYA · TUGU PAHLAWAN – TUNJUNGAN</div>
           <h1>KOTA KENZO</h1>
           <p class="subtitle">
-            Jalan-jalan keliling kota balok, mampir ke Warung Soto &amp; Es Tebu,
-            lalu naik Mobil Merah, Motor Bebek, atau Angkot!
+            Jelajahi jalanan Surabaya dari Tugu Pahlawan, Jl. Pahlawan, hingga Jl. Tunjungan
+            naik Mobil Merah, Motor Skutik, atau Angkot!
           </p>
           <div class="tips-grid">
             <div class="tip">🕹️ <b>Kiri</b>: Jalan / Belok</div>
