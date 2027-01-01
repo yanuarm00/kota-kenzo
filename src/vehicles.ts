@@ -112,14 +112,17 @@ export class ArcadeVehicle {
 
   private buildRedToyCar() {
     // Lower chunky red body (Direction 1: Mobil Balok Merah beratap Kuning)
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.75, 4.1), plasticMat(COLORS.redBlock));
+    const lower = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.75, 4.1),
+      plasticMat(COLORS.redBlock, { pbr: 'vehiclePaint', roughness: 0.55, metalness: 0.25 })
+    );
     lower.position.set(0, 0.75, 0);
     lower.castShadow = true;
     lower.receiveShadow = true;
     this.chassis.add(lower);
 
     // Bumpers
-    const bumperMat = plasticMat(COLORS.offWhite);
+    const bumperMat = plasticMat(COLORS.offWhite, { pbr: 'weatheredMetal', roughness: 0.7, metalness: 0.48 });
     for (const bz of [-2.08, 2.08]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.28, 0.22), bumperMat);
       b.position.set(0, 0.45, bz);
@@ -132,7 +135,10 @@ export class ArcadeVehicle {
     cabin.castShadow = true;
     this.chassis.add(cabin);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.24, 2.2), plasticMat(COLORS.yellowRoof));
+    const roof = new THREE.Mesh(
+      new THREE.BoxGeometry(1.96, 0.24, 2.2),
+      plasticMat(COLORS.yellowRoof, { pbr: 'vehiclePaint', roughness: 0.5, metalness: 0.18 })
+    );
     roof.position.set(0, 1.94, -0.15);
     roof.castShadow = true;
     this.chassis.add(roof);
@@ -180,7 +186,7 @@ export class ArcadeVehicle {
 
   private buildMotorBebek() {
     // Iconic Indonesian Motor Bebek in Toy-Block Blue (#1F6FD1) & Yellow (#F2C230)
-    const blue = plasticMat(COLORS.blueBlock);
+    const blue = plasticMat(COLORS.blueBlock, { pbr: 'vehiclePaint', roughness: 0.52, metalness: 0.24 });
     const yellow = plasticMat(COLORS.yellowRoof);
     const white = plasticMat(COLORS.offWhite);
 
@@ -253,7 +259,10 @@ export class ArcadeVehicle {
 
   private buildAngkotSurabaya() {
     // Iconic Surabaya Angkot: Blue bottom (#3E7CB1), White top, Yellow stripe
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 4.4), plasticMat(COLORS.angkotBlue));
+    const lower = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.9, 4.4),
+      plasticMat(COLORS.angkotBlue, { pbr: 'vehiclePaint', roughness: 0.58, metalness: 0.24 })
+    );
     lower.position.set(0, 0.82, 0);
     lower.castShadow = true;
     lower.receiveShadow = true;

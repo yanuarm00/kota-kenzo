@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COLORS, createCustomStudGeometry, createSignMaterial, plasticMat } from './palette';
 import { buildProceduralInstancing } from './instancing';
+import { getAsphaltTextures } from './textures';
 
 export interface ColliderBox {
   minX: number;
@@ -52,7 +53,16 @@ export function buildCityWorld(): CityWorld {
   const roadCoords = [-36, 0, 36];
   const roadWidth = 10;
   const roadLength = 126;
-  const roadMat = plasticMat(COLORS.roadGrey, { roughness: 0.72, metalness: 0.02 });
+  const asphaltTex = getAsphaltTextures(1, 12);
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: 0xbec5d0,
+    map: asphaltTex.map,
+    normalMap: asphaltTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: asphaltTex.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.06,
+  });
 
   for (const z of roadCoords) {
     const road = new THREE.Mesh(new THREE.BoxGeometry(roadLength, 0.08, roadWidth), roadMat);
@@ -127,7 +137,7 @@ export function buildCityWorld(): CityWorld {
     { x: 18, z: 18 },
   ];
   const sidewalkGeo = new THREE.BoxGeometry(24, 0.24, 24);
-  const sidewalkMat = plasticMat(COLORS.creamWall, { roughness: 0.62 });
+  const sidewalkMat = plasticMat(COLORS.creamWall, { roughness: 0.88, pbr: 'sidewalk' });
   for (const bc of blockCenters) {
     const pad = new THREE.Mesh(sidewalkGeo, sidewalkMat);
     pad.position.set(bc.x, 0.12, bc.z);
@@ -152,10 +162,10 @@ export function buildCityWorld(): CityWorld {
     const bGroup = new THREE.Group();
     const baseY = 0.24;
 
-    // Main wall block
+    // Main wall block (brick PBR texture)
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(opts.w, opts.h, opts.d),
-      plasticMat(opts.wallColor)
+      plasticMat(opts.wallColor, { roughness: 0.82, pbr: 'brick' })
     );
     body.position.set(opts.x, baseY + opts.h / 2, opts.z);
     body.castShadow = true;
@@ -596,7 +606,7 @@ export function buildCityWorld(): CityWorld {
   ];
   const poleInst = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.28, 4.8, 0.28),
-    plasticMat(COLORS.roadGrey, { roughness: 0.4 }),
+    plasticMat(COLORS.roadGrey, { roughness: 0.65, metalness: 0.45, pbr: 'weatheredMetal' }),
     lampPositions.length
   );
   const bulbInst = new THREE.InstancedMesh(
@@ -680,6 +690,10 @@ export function buildCityWorld(): CityWorld {
     lampPositions,
     setNightMode(isNight: boolean) {
       instancedExtras.setNightMode(isNight);
+      // Wet road PBR at night: darker damp asphalt, glossy puddle roughness
+      roadMat.color.setHex(isNight ? 0x6f7b8e : 0xbec5d0);
+      roadMat.roughness = isNight ? 0.38 : 0.92;
+      roadMat.metalness = isNight ? 0.28 : 0.06;
     },
     update(dt: number, elapsed: number) {
       tuguTop.rotation.y += dt * 1.1;
@@ -714,8 +728,11 @@ function buildBecak(): THREE.Group {
     g.add(post);
   }
 
-  // Rear bicycle frame
-  const rearFrame = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.5, 1.1), plasticMat(COLORS.blueBlock));
+  // Rear bicycle frame (weathered metal patina)
+  const rearFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.5, 1.1),
+    plasticMat(COLORS.blueBlock, { pbr: 'weatheredMetal', roughness: 0.72, metalness: 0.45 })
+  );
   rearFrame.position.set(0, 0.65, -0.55);
   g.add(rearFrame);
 

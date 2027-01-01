@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import {
+  getBrickTextures,
+  getSidewalkTextures,
+  getVehiclePaintTextures,
+  getWeatheredMetalTextures,
+} from './textures';
 
 // Palet "Kota Balok Mainan" (Arah 1) + sentuhan Surabaya (Arah 3)
 export const COLORS = {
@@ -30,19 +36,45 @@ export const COLORS = {
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 
+export type PBRSurface = 'brick' | 'sidewalk' | 'vehiclePaint' | 'weatheredMetal';
+
 export function plasticMat(
   color: number,
-  opts: { roughness?: number; metalness?: number; emissive?: number; emissiveIntensity?: number } = {}
+  opts: {
+    roughness?: number;
+    metalness?: number;
+    emissive?: number;
+    emissiveIntensity?: number;
+    pbr?: PBRSurface;
+  } = {}
 ): THREE.MeshStandardMaterial {
-  const key = `${color}_${opts.roughness ?? 0.36}_${opts.metalness ?? 0.04}_${opts.emissive ?? 0}_${opts.emissiveIntensity ?? 0}`;
+  const key = `${color}_${opts.roughness ?? 0.36}_${opts.metalness ?? 0.04}_${opts.emissive ?? 0}_${opts.emissiveIntensity ?? 0}_${opts.pbr ?? 'none'}`;
   const existing = matCache.get(key);
   if (existing) return existing;
+
+  let pbrTex = null;
+  if (opts.pbr === 'brick') pbrTex = getBrickTextures();
+  else if (opts.pbr === 'sidewalk') pbrTex = getSidewalkTextures();
+  else if (opts.pbr === 'vehiclePaint') pbrTex = getVehiclePaintTextures();
+  else if (opts.pbr === 'weatheredMetal') pbrTex = getWeatheredMetalTextures();
+
   const mat = new THREE.MeshStandardMaterial({
     color,
-    roughness: opts.roughness ?? 0.36,
-    metalness: opts.metalness ?? 0.04,
+    roughness: opts.roughness ?? (opts.pbr ? 0.85 : 0.36),
+    metalness: opts.metalness ?? (opts.pbr === 'weatheredMetal' ? 0.42 : opts.pbr === 'vehiclePaint' ? 0.22 : 0.04),
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 0,
+    ...(pbrTex
+      ? {
+          map: pbrTex.map,
+          normalMap: pbrTex.normalMap,
+          normalScale: new THREE.Vector2(
+            opts.pbr === 'vehiclePaint' ? 0.45 : 0.75,
+            opts.pbr === 'vehiclePaint' ? 0.45 : 0.75
+          ),
+          roughnessMap: pbrTex.roughnessMap,
+        }
+      : {}),
   });
   matCache.set(key, mat);
   return mat;
@@ -77,8 +109,11 @@ export function createSignMaterial(
   tex.anisotropy = 4;
   return new THREE.MeshStandardMaterial({
     map: tex,
-    roughness: 0.4,
-    metalness: 0.02,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: tex,
+    emissiveIntensity: 0.14,
+    roughness: 0.36,
+    metalness: 0.04,
   });
 }
 
