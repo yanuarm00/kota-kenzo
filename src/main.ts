@@ -416,15 +416,18 @@ function tick(now: number) {
       activeVehicle.heading = 0.06;
       activeVehicle.speed = 0;
       activeVehicle.syncTransform();
+      followCam.recenter(activeVehicle.heading);
     } else {
       player.position.set(64, 0.04, 18);
       player.heading = -1.85;
       player.syncTransform();
+      followCam.recenter(player.heading);
     }
     showToast('Kembali ke Tugu Pahlawan 🏛️', 1.5);
   }
 
   if (started) {
+    followCam.look(input.lookX, input.lookY);
     if (input.enterPressed) {
       if (activeVehicle) exitVehicle();
       else if (nearestVehicle) enterVehicle(nearestVehicle);
@@ -437,13 +440,10 @@ function tick(now: number) {
       const kmh = Math.round(Math.abs(activeVehicle.speed) * 3.6);
       speedValue.textContent = String(kmh);
       if (input.hornPressed) sfx.horn(activeVehicle.kind === 'motorbike');
-      followCam.update(dt, activeVehicle.position, activeVehicle.heading, activeVehicle.kind);
+      followCam.update(dt, activeVehicle.position, activeVehicle.heading, activeVehicle.kind, Math.abs(activeVehicle.speed) > 1);
     } else {
       // Camera-relative walking so pushing UP on joystick always moves forward into the screen
-      camera.getWorldDirection(camForward);
-      camForward.y = 0;
-      if (camForward.lengthSq() < 1e-4) camForward.set(0, 0, -1);
-      camForward.normalize();
+      camForward.set(Math.sin(followCam.walkYaw), 0, Math.cos(followCam.walkYaw));
       camRight.set(-camForward.z, 0, camForward.x);
 
       const worldMoveX = camRight.x * input.joyX + camForward.x * (-input.joyY);
@@ -456,7 +456,8 @@ function tick(now: number) {
         nearestVehicle = nextNearest;
         updateModeHUD();
       }
-      followCam.update(dt, player.position, player.heading, 'foot');
+      const walking = Math.hypot(input.joyX, input.joyY) > 0.08;
+      followCam.update(dt, player.position, player.heading, 'foot', walking);
     }
 
     const focusPos = activeVehicle ? activeVehicle.position : player.position;

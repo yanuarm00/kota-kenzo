@@ -11,8 +11,8 @@ Mini open-world 3D ramah anak berlatar peta asli **Surabaya** (Tugu Pahlawan →
 - **Pengaturan Grafis**: Pilihan **Ringan / Sedang / Tinggi** serta toggle **Siang / Malam**.
 
 ## Kontrol
-- **Sentuh (Tablet/HP)**: Joystick kiri untuk gerak/setir, tombol kanan untuk Lompat/Gas, Naik/Turun kendaraan, dan Klakson/Rem.
-- **Keyboard**: `WASD` / Panah untuk gerak, `Spasi` lompat / rem, `E` naik/turun kendaraan, `Shift` lari, `H` klakson, `N` Siang/Malam.
+- **Sentuh (Tablet/HP)**: Separuh kiri layar untuk gerak/setir (joystick muncul di posisi jempol), separuh kanan digeser untuk arah kamera, tombol kanan untuk Lompat/Gas, Naik/Turun kendaraan, dan Klakson/Rem.
+- **Keyboard**: `WASD` / Panah untuk gerak, seret mouse di separuh kanan layar untuk arah kamera, `Spasi` lompat / rem, `E` naik/turun kendaraan, `Shift` lari, `H` klakson, `N` Siang/Malam.
 
 ## Atribusi Peta & Lisensi
 Data jalan, bangunan, taman, dan perairan Surabaya berasal dari **© OpenStreetMap contributors** (lisensi [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)), diproses satu kali saat build (`scripts/build_surabaya_map.py`) menjadi aset statis `public/data/surabaya-map.json`. Lihat `CREDITS.md` untuk daftar lengkap aset & lisensi.
