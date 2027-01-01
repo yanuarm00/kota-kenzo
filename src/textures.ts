@@ -94,7 +94,7 @@ export function getAsphaltTextures(repeatX = 1, repeatY = 12): PBRTextureSet {
     const rCtx = roughC.getContext('2d')!;
 
     // Base dark slate asphalt
-    cCtx.fillStyle = '#474f5c';
+    cCtx.fillStyle = '#666e7b'; // lighter, softer dry asphalt
     cCtx.fillRect(0, 0, size, size);
     hCtx.fillStyle = '#808080';
     hCtx.fillRect(0, 0, size, size);
@@ -112,11 +112,11 @@ export function getAsphaltTextures(repeatX = 1, repeatY = 12): PBRTextureSet {
     cCtx.fillRect(0, 0, size, size);
 
     // Fine aggregate speckles
-    for (let i = 0; i < 6500; i++) {
+    for (let i = 0; i < 2600; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const sz = 1 + rand() * 1.8;
-      const v = Math.floor(55 + rand() * 55);
+      const v = Math.floor(92 + rand() * 26);
       cCtx.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
       cCtx.fillRect(x, y, sz, sz);
 
@@ -148,7 +148,7 @@ export function getAsphaltTextures(repeatX = 1, repeatY = 12): PBRTextureSet {
 
       // Slightly darker damp asphalt inside puddles
       const cGrad = cCtx.createRadialGradient(px, py, rx * 0.1, px, py, rx);
-      cGrad.addColorStop(0, 'rgba(18,22,30,0.28)');
+      cGrad.addColorStop(0, 'rgba(18,22,30,0.16)');
       cGrad.addColorStop(1, 'rgba(18,22,30,0)');
       cCtx.fillStyle = cGrad;
       cCtx.beginPath();
@@ -157,7 +157,7 @@ export function getAsphaltTextures(repeatX = 1, repeatY = 12): PBRTextureSet {
     }
 
     // Subtle asphalt cracks
-    cCtx.strokeStyle = 'rgba(20,24,30,0.45)';
+    cCtx.strokeStyle = 'rgba(30,34,42,0.22)';
     hCtx.strokeStyle = 'rgb(30,30,30)';
     cCtx.lineWidth = 1.2;
     hCtx.lineWidth = 1.5;
@@ -178,7 +178,7 @@ export function getAsphaltTextures(repeatX = 1, repeatY = 12): PBRTextureSet {
       hCtx.stroke();
     }
 
-    const normalC = heightToNormalCanvas(heightC, 2.2);
+    const normalC = heightToNormalCanvas(heightC, 1.2);
     asphaltCache = {
       map: configureTex(colorC, repeatX, repeatY, true),
       normalMap: configureTex(normalC, repeatX, repeatY, false),

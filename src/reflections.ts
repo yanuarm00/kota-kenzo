@@ -111,13 +111,13 @@ const WetRoadShader = {
       #include <logdepthbuf_fragment>
 
       vec2 wp = vWorldPos.xz;
-      float puddle = noise2D(wp * 0.16) * 0.65 + noise2D(wp * 0.42) * 0.35;
-      puddle = smoothstep(0.28, 0.72, puddle);
+      float puddle = noise2D(wp * 0.12) * 0.8 + noise2D(wp * 0.26) * 0.2;
+      puddle = smoothstep(0.34, 0.78, puddle);
 
       // Subtle wet asphalt ripple distortion
       float rx = sin(wp.x * 2.4 + uTime * 1.1) * cos(wp.y * 2.1 - uTime * 0.8);
       float ry = cos(wp.x * 1.9 - uTime * 0.9) * sin(wp.y * 2.6 + uTime * 1.2);
-      vec2 distort = vec2(rx, ry) * 0.0045 * (1.0 - puddle * 0.55) * vUv.w;
+      vec2 distort = vec2(rx, ry) * 0.0018 * (1.0 - puddle * 0.55) * vUv.w;
 
       vec4 projUv = vUv;
       projUv.xy += distort;
@@ -129,8 +129,8 @@ const WetRoadShader = {
       float strength = uWetness * mix(0.38, 1.0, puddle) * mix(0.45, 1.0, fresnel);
 
       // Boost bright reflective highlights (lights, signs, lamps) on the wet mirror surface
-      vec3 reflCol = refl.rgb * color * 1.15;
-      gl_FragColor = vec4(reflCol, clamp(strength, 0.0, 0.86));
+      vec3 reflCol = refl.rgb * color * 1.05;
+      gl_FragColor = vec4(reflCol, clamp(strength, 0.0, 0.72));
 
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
