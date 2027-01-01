@@ -126,7 +126,8 @@ const WetRoadShader = {
       // Fresnel boost at grazing driving angles so the wet road gleams like a mirror
       vec3 viewDir = normalize(cameraPosition - vWorldPos);
       float fresnel = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 1.85);
-      float strength = uWetness * mix(0.38, 1.0, puddle) * mix(0.45, 1.0, fresnel);
+      float edgeFade = 1.0 - smoothstep(55.0, 88.0, length(vWorldPos.xz - cameraPosition.xz));
+      float strength = uWetness * edgeFade * mix(0.32, 0.92, puddle) * mix(0.4, 1.0, fresnel);
 
       // Boost bright reflective highlights (lights, signs, lamps) on the wet mirror surface
       vec3 reflCol = refl.rgb * color * 1.05;
@@ -139,7 +140,7 @@ const WetRoadShader = {
 };
 
 export function createWetRoadReflection(): WetRoadReflection {
-  const geo = createRoadGridGeometry();
+  const geo = new THREE.PlaneGeometry(180, 180);
   const reflector = new Reflector(geo, {
     clipBias: 0.003,
     textureWidth: 512,
