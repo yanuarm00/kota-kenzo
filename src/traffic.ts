@@ -342,11 +342,12 @@ export function createSurabayaTraffic(): TrafficController {
   ];
 
   const npcs: NpcCar[] = [];
+  const contactShadow = createVehicleContactShadow(2.2, 4.3);
   npcSpecs.forEach((spec, i) => {
     const g = new THREE.Group();
     const paint = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.20, metalness: 0.48 });
 
-    const shadow = createVehicleContactShadow(2.2, 4.3);
+    const shadow = contactShadow.clone();
     g.add(shadow);
 
     const isMpv = spec.kind === 'mpv';

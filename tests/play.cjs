@@ -225,6 +225,41 @@ const scenarios = {
     check('setir mengambil alih', !s.ride.active && s.mode === 'motor-sport', s.ride.active ? 'masih otomatis' : s.mode);
   },
 
+  // The city is drawn cheaply, yet nothing that should be seen is missing
+  async light({ page, game, until, check, shot }) {
+    await page.setViewportSize({ width: 400, height: 200 });
+    await game('setQuality', 'medium');
+    await game('enterVehicleById', 'motor-sport');
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+    const { drawCalls } = await game('getState');
+    check('kurang dari 1000 perintah gambar di dekat Tugu', drawCalls < 1000, String(drawCalls));
+    await shot('tugu');
+
+    // Dry daylight: no mirror, so two pictures of one moment must be equal
+    await game('setTimeOfDay', 'day');
+    await game('setWeather', 'clear');
+    await game('toggleRide');
+    await until(async () => (await game('getState')).ride.active);
+    await game('setTimeOfDay', 'day');
+    const errors = [];
+    let hidden = 0;
+    for (const at of [0.05, 0.3, 0.55, 0.8]) {
+      await game('skipRideTo', at);
+      for (let i = 0; i < 3; i++) {
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        hidden = Math.max(hidden, (await game('getState')).chunks.hidden);
+        errors.push(await game('cullingError'));
+      }
+    }
+    check('blok kota yang tertutup tidak digambar', hidden > 5, String(hidden));
+    check('tidak ada yang hilang dari layar', Math.max(...errors) === 0, String(Math.max(...errors)));
+
+    await game('setAutoSharpness', true);
+    await until(async () => (await game('getState')).sharpness < 1);
+    const { sharpness } = await game('getState');
+    check('ketajaman turun saat tersendat', sharpness < 1, String(sharpness));
+  },
+
   // Gas loads the rear tyres, a right turn loads the left ones
   async tires({ page, game, until, check, shot }) {
     await page.setViewportSize({ width: 480, height: 300 });
@@ -323,6 +358,7 @@ async function run(name, url) {
     };
     await game('startGame');
     await game('setQuality', 'low');
+    await game('setAutoSharpness', false);
     await scenarios[name]({ page, game, touch, drag, wait, until, check, shot });
     check('tanpa error di konsol', errors.length === 0, errors.slice(0, 3).join(' | ') || 'bersih');
   } catch (e) {
