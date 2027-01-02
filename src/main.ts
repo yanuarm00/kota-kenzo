@@ -7,7 +7,8 @@ import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { DriveFeel } from './driveFeel';
 import { createSnowSystem, installSnowCover, keepSnowOff } from './snow';
-import { Xray, XRAY_STAGES } from './xray';
+import { EndlessRide } from './endlessRide';
+import { RIDE_LENGTH } from './rideRoute';
 import { SurabayaMinimap } from './minimap';
 import { sfx } from './audio';
 import { createPostProcessing, type GraphicsQuality } from './postprocessing';
@@ -132,14 +133,6 @@ for (const v of vehicles) {
 }
 keepSnowOff(player.root);
 
-const xray = new Xray({
-  scene,
-  sky: skyDome.mesh,
-  sun,
-  hemi,
-  setRawImage: post.setRawImage,
-  restoreLook: () => applyLook(timeMode),
-});
 
 // Controls & HUD elements
 const controls = new GameControls(() => sfx.unlock());
@@ -153,8 +146,8 @@ const startOverlay = document.getElementById('start-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnTime = document.getElementById('btn-time') as HTMLButtonElement;
 const btnRain = document.getElementById('btn-rain') as HTMLButtonElement;
-const btnXray = document.getElementById('btn-xray') as HTMLButtonElement;
-const xrayLabel = document.getElementById('xray-label')!;
+const btnRide = document.getElementById('btn-ride') as HTMLButtonElement;
+const rideFade = document.getElementById('ride-fade')!;
 const btnSlowMo = document.getElementById('btn-slowmo') as HTMLButtonElement;
 const btnMusic = document.getElementById('btn-music') as HTMLButtonElement;
 const btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
@@ -238,14 +231,67 @@ function cycleWeather() {
   applyWeather(weather === 'rain' ? 'snow' : weather === 'snow' ? 'clear' : 'rain', true);
 }
 
-function showXray(stage: number) {
-  xray.set(stage);
-  const { title, note } = XRAY_STAGES[stage];
-  btnXray.classList.toggle('btn-xray-on', stage > 0);
-  xrayLabel.classList.toggle('hidden', stage === 0);
-  xrayLabel.querySelector('b')!.textContent = `${stage}/${XRAY_STAGES.length - 1} ${title}`;
-  xrayLabel.querySelector('span')!.textContent =
-    stage === XRAY_STAGES.length - 1 && !activeVehicle ? 'Naik kendaraan dulu untuk melihatnya' : note;
+// One look per lap of the endless ride
+const RIDE_MOODS: [TimeOfDay, Weather][] = [
+  ['golden', 'clear'],
+  ['night', 'rain'],
+  ['day', 'snow'],
+  ['golden', 'rain'],
+  ['day', 'clear'],
+  ['night', 'snow'],
+];
+
+const ride = new EndlessRide(scene, (lap) => {
+  fadeThrough(() => applyRideMood(lap));
+  if (lap === 1) {
+    showToast(`Ternyata jalannya cuma ${RIDE_LENGTH} meter! 🤯`, 6);
+    ride.reveal();
+  } else {
+    showToast(`Putaran ${lap + 1}! 🛵`, 2);
+  }
+});
+
+function applyRideMood(lap: number) {
+  const [time, sky] = RIDE_MOODS[lap % RIDE_MOODS.length];
+  timeMode = time;
+  applyWeather(sky, false);
+}
+
+// A soft blink hides jumps and the moment the whole city changes its light
+function fadeThrough(change: () => void) {
+  rideFade.classList.add('on');
+  window.setTimeout(() => {
+    change();
+    rideFade.classList.remove('on');
+  }, 320);
+}
+
+function stopRide(notice: string) {
+  ride.stop();
+  btnRide.classList.remove('btn-ride-on');
+  showToast(notice, 2);
+}
+
+function toggleRide() {
+  if (ride.active) {
+    stopRide('Sekarang Kenzo yang pegang setir! 🛵');
+    return;
+  }
+  const bike = vehicles.find((v) => v.kind === 'motorbike')!;
+  fadeThrough(() => {
+    if (!world || ride.active) return;
+    if (activeVehicle !== bike) {
+      if (activeVehicle) exitVehicle();
+      enterVehicle(bike);
+    }
+    applyManualSlowMo(false);
+    ride.start(bike);
+    applyRideMood(0);
+    followCam.setManualPose(null);
+    followCam.snap(bike.position, bike.heading, bike.kind);
+    btnRide.classList.add('btn-ride-on');
+    showToast('Keliling tanpa ujung! Setir atau GAS untuk ambil alih 🛵', 3.5);
+  });
 }
 
 function applyManualSlowMo(active: boolean, showNotice = false) {
@@ -285,11 +331,6 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
 }
 
 function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
-  applyLook(mode, showNotice);
-  if (xray.stage > 0) xray.apply();
-}
-
-function applyLook(mode: TimeOfDay, showNotice = false) {
   timeMode = mode;
   scene.environment = envMaps.getTexture(mode);
   scene.environmentIntensity = mode === 'night' ? 0.55 : mode === 'golden' ? 0.95 : 0.85;
@@ -404,9 +445,9 @@ btnRain.addEventListener('click', () => {
   cycleWeather();
 });
 
-btnXray.addEventListener('click', () => {
+btnRide.addEventListener('click', () => {
   sfx.unlock();
-  showXray((xray.stage + 1) % XRAY_STAGES.length);
+  toggleRide();
 });
 
 btnSlowMo.addEventListener('click', () => {
@@ -423,7 +464,7 @@ window.addEventListener('keydown', (e) => {
   // Ignore auto-repeat: holding keys must not strobe toggles
   if (e.repeat) return;
   if (e.code === 'KeyN') cycleTimeOfDay(true);
-  if (e.code === 'KeyB') showXray((xray.stage + 1) % XRAY_STAGES.length);
+  if (e.code === 'KeyL' && started) toggleRide();
   if (e.code === 'KeyU') cycleWeather();
   if (e.code === 'KeyM') applyMusic(!musicEnabled, true);
 });
@@ -436,7 +477,6 @@ btnQuality.addEventListener('click', () => {
 });
 
 function updateModeHUD() {
-  if (xray.stage > 0) showXray(xray.stage);
   if (activeVehicle) {
     modeIcon.textContent = activeVehicle.emoji;
     modeLabel.textContent = activeVehicle.name;
@@ -468,6 +508,7 @@ function enterVehicle(v: ArcadeVehicle) {
 
 function exitVehicle() {
   if (!activeVehicle || !world) return;
+  if (ride.active) stopRide('');
   const v = activeVehicle;
   v.speed *= 0.25;
   v.settle();
@@ -649,11 +690,15 @@ function tick(now: number) {
     if (activeVehicle) {
       const gasVal = input.gas ? 1 : Math.max(0, -input.joyY);
       const brakeVal = input.brake ? 1 : Math.max(0, input.joyY);
-      activeVehicle.update(simDt, gasVal, brakeVal, input.joyX, world.resolveCircle, input.drift);
+      if (ride.active && (gasVal > 0.3 || brakeVal > 0.3 || Math.abs(input.joyX) > 0.3 || input.drift)) {
+        stopRide('Sekarang Kenzo yang pegang setir! 🛵');
+      }
+      if (ride.active) ride.drive(simDt, activeVehicle, world.getTrafficCars());
+      else activeVehicle.update(simDt, gasVal, brakeVal, input.joyX, world.resolveCircle, input.drift);
 
       // Gentle bouncy collision with other parked player vehicles
       for (const other of vehicles) {
-        if (other === activeVehicle) continue;
+        if (other === activeVehicle || ride.active) continue;
         const dx = activeVehicle.position.x - other.position.x;
         const dz = activeVehicle.position.z - other.position.z;
         const dist = Math.hypot(dx, dz);
@@ -675,7 +720,7 @@ function tick(now: number) {
       }
 
       // Gentle bouncy collision with moving NPC traffic cars & taxis
-      for (const car of world.getTrafficCars()) {
+      for (const car of ride.active ? [] : world.getTrafficCars()) {
         const dx = activeVehicle.position.x - car.x;
         const dz = activeVehicle.position.z - car.z;
         const dist = Math.hypot(dx, dz);
@@ -819,7 +864,6 @@ function tick(now: number) {
     );
     rain.update(simElapsed, timeScale, focusPos.x, focusPos.z);
     snow.update(dt, simElapsed, focusPos.x, focusPos.z);
-    xray.update(activeVehicle);
     sfx.updateAmbience(
       weather === 'rain',
       activeVehicle ? activeVehicle.driftAmount : 0,
@@ -851,6 +895,7 @@ function tick(now: number) {
     camera.lookAt(0, 14, 0);
   }
 
+  ride.applyReveal(dt, camera, scene, activeVehicle);
   skyDome.follow(camera);
   nightSkyGroup.position.copy(camera.position);
   if (activeVehicle) {
@@ -864,6 +909,7 @@ function tick(now: number) {
   }
   post.update(elapsed);
   post.render();
+  ride.restoreFog(scene);
 }
 
 // Bootstrap: load preprocessed Surabaya OSM map JSON
@@ -914,7 +960,7 @@ requestAnimationFrame(tick);
       quality: currentQuality,
       raining: weather === 'rain',
       weather,
-      xrayStage: xray.stage,
+      ride: ride.getStats(),
       tires: activeVehicle ? activeVehicle.getTires() : null,
       slowMo: isSlowMoNow(),
       timeScale: Number(timeScale.toFixed(2)),
@@ -955,8 +1001,11 @@ requestAnimationFrame(tick);
   setWeather(next: Weather) {
     applyWeather(next, false);
   },
-  setXray(stage: number) {
-    showXray(stage);
+  toggleRide() {
+    toggleRide();
+  },
+  skipRideTo(share: number) {
+    if (activeVehicle && ride.active) ride.skipTo(share, activeVehicle);
   },
   setSlowMo(active: boolean) {
     applyManualSlowMo(active, false);

@@ -16,7 +16,6 @@ export interface PostProcessingPipeline {
   setNightMode: (isNight: boolean) => void;
   setQuality: (quality: GraphicsQuality) => void;
   resize: (width: number, height: number) => void;
-  setRawImage: (raw: boolean) => void;
   setSpeedBlur: (amount: number) => void;
   update: (elapsed: number) => void;
   render: () => void;
@@ -298,7 +297,6 @@ export function createPostProcessing(
   const gradingPass = new ShaderPass(ColorGradingShader);
   composer.addPass(gradingPass);
 
-  let raw = false;
   let mode: TimeOfDay = 'golden';
   let quality: GraphicsQuality = 'medium';
   let lastW = window.innerWidth;
@@ -376,7 +374,7 @@ export function createPostProcessing(
       renderer.setPixelRatio(cappedDpr);
       composer.setPixelRatio(cappedDpr);
       composer.setSize(lastW, lastH);
-      dofPass.enabled = q !== 'low' && !raw;
+      dofPass.enabled = q !== 'low';
       applySettings();
     },
     resize(width: number, height: number) {
@@ -386,12 +384,6 @@ export function createPostProcessing(
       const pr = renderer.getPixelRatio();
       dofPass.setSize(width * pr, height * pr);
       applySettings();
-    },
-    // Only the plain render, for the step-by-step view of the picture
-    setRawImage(next: boolean) {
-      raw = next;
-      bloomPass.enabled = gradingPass.enabled = !raw;
-      dofPass.enabled = quality !== 'low' && !raw;
     },
     setSpeedBlur(amount: number) {
       // Extra texture reads per pixel, so Ringan goes without

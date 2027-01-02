@@ -188,22 +188,41 @@ const scenarios = {
     await shot('salju');
   },
 
-  // Every step of "Bongkar Gambar" shows a different picture and the last one gives it all back
-  async xray({ page, game, wait, check, shot }) {
-    await game('enterVehicleById', 'mobil-merah');
-    await game('driveActiveVehicle', 84, 68, 0, 0);
-    await wait(500);
-    const looks = [];
-    for (let i = 1; i <= 7; i++) {
-      await page.locator('#btn-xray').tap();
-      await wait(wantShots ? 900 : 400);
-      const draws = await page.evaluate(() => window.__KOTA_KENZO__.getState().drawCalls);
-      looks.push(`${await page.locator('#xray-label b').textContent()}:${draws}`);
-      await shot(`langkah-${i}`);
-    }
-    check('enam langkah lalu kembali utuh', (await game('getState')).xrayStage === 0 && looks[0].startsWith('1/6'), looks);
-    const label = await page.locator('#xray-label').isVisible();
-    check('keterangan hilang di akhir', !label, String(label));
+  // The ride goes round by itself, stays off walls and cars, changes the look every lap,
+  // shows the whole road once, and hands over as soon as someone steers
+  async ride({ page, game, wait, until, check, shot }) {
+    await page.setViewportSize({ width: 740, height: 360 });
+    const state = () => game('getState');
+    await page.locator('#btn-ride').tap();
+    await until(async () => (await state()).ride.active);
+    const first = await state();
+    check('tombol memulai keliling naik motor', first.ride.active && first.mode === 'motor-bebek', first.mode);
+    const ridden = await page.evaluate(async () => {
+      const out = [];
+      for (let i = 0; i < 70; i++) {
+        await new Promise(requestAnimationFrame);
+        const s = window.__KOTA_KENZO__.getState();
+        out.push(s.vehicles.find((v) => v.id === 'motor-bebek').speed);
+      }
+      return { top: Math.max(...out), last: out[out.length - 1], progress: window.__KOTA_KENZO__.getState().ride.progress };
+    });
+    check('motor melaju sendiri', ridden.last > 4 && ridden.progress > 0.01, ridden);
+    await shot('jalan');
+
+    await game('skipRideTo', 0.99);
+    await until(async () => (await state()).ride.laps === 1);
+    await until(async () => (await state()).timeOfDay === 'night');
+    let s = await state();
+    check('putaran baru berganti suasana', s.timeOfDay === 'night' && s.weather === 'rain', [s.timeOfDay, s.weather]);
+    check('seluruh jalan diperlihatkan', s.ride.revealing, String(s.ride.revealing));
+    if (wantShots) await wait(15000);
+    await shot('dari-atas');
+
+    await page.keyboard.down('d');
+    await until(async () => !(await state()).ride.active, 5000);
+    await page.keyboard.up('d');
+    s = await state();
+    check('setir mengambil alih', !s.ride.active && s.mode === 'motor-bebek', s.ride.active ? 'masih otomatis' : s.mode);
   },
 
   // Gas loads the rear tyres, a right turn loads the left ones
@@ -211,7 +230,6 @@ const scenarios = {
     await page.setViewportSize({ width: 480, height: 300 });
     await game('enterVehicleById', 'mobil-merah');
     await game('driveActiveVehicle', 84, 68, 0, 0);
-    await game('setXray', 6);
     const sum = (tires, pick) => tires.filter(pick).reduce((a, t) => a + t.load, 0);
     await page.keyboard.down('w');
     await until(async () => (await game('getState')).vehicles[0].speed > 8);
@@ -244,13 +262,13 @@ const scenarios = {
           right: at(innerWidth * 0.6, innerHeight * 0.5),
           jump: mid('btn-jump'),
           full: mid('btn-fullscreen'),
-          xray: mid('btn-xray'),
+          ride: mid('btn-ride'),
           edge: document.getElementById('btn-fullscreen').getBoundingClientRect().right,
         };
       });
       const ok =
         r.left === 'joystick-zone' && r.right === 'look-zone' && r.jump === 'btn-jump' &&
-        r.full === 'btn-fullscreen' && r.xray === 'btn-xray' && r.edge <= width;
+        r.full === 'btn-fullscreen' && r.ride === 'btn-ride' && r.edge <= width;
       check(`zona sentuh dan tombol di ${width}x${height}`, ok, r);
       await shot(`hud-${width}`);
     }

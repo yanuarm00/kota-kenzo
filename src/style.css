@@ -579,47 +579,33 @@ body,
 }
 
 /* Beside the minimap, level with its bottom edge */
-#xray-wrap {
+#btn-ride {
   position: fixed;
   top: calc(max(12px, env(safe-area-inset-top)) + 158px);
   left: calc(max(14px, env(safe-area-inset-left)) + 150px);
   z-index: 16;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
 }
-#btn-xray {
-  pointer-events: auto;
-}
-.btn-xray-on {
-  background: linear-gradient(135deg, #7dd3fc, #2563eb);
-  color: #ffffff;
-}
-#xray-label {
-  max-width: 210px;
-  padding: 6px 12px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.86);
-  color: #ffffff;
-  font-size: 13px;
-  line-height: 1.3;
-}
-#xray-label b,
-#xray-label span {
-  display: block;
-}
-
-/* On a phone held sideways, stay above the vehicle */
+/* On a phone held sideways, stay out of the joystick's way */
 @media (max-height: 500px) {
-  #xray-wrap {
+  #btn-ride {
     top: calc(max(12px, env(safe-area-inset-top)) + 50px);
-    align-items: flex-start;
   }
-  /* Toasts share this spot for a moment */
-  #app:has(#toast:not(.hidden)) #xray-label {
-    visibility: hidden;
-  }
+}
+.btn-ride-on {
+  background: linear-gradient(135deg, #fbbf24, #f97316);
+  color: #ffffff;
+}
+#ride-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 14;
+  background: #fff7ed;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+#ride-fade.on {
+  opacity: 1;
 }
 
 /* Narrow screens: top-right buttons show only their icon so none is cut off */

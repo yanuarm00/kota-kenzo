@@ -25,7 +25,8 @@ Batasan produk yang **tidak boleh dilanggar**:
 | `src/reflections.ts` | Refleksi planar `Reflector` (`multisample: 0`) dan fallback `LowQualityWetShader` dengan mask 2-kanal OSM (`R` aspal, `G` trotoar; `taman`, `bangunan`, dan plaza Tugu `r=25m` di-mask `#000000`), genangan cermin bertepi lembap gelap, *wet-streak blur*, kilau matahari, dan riak cincin hujan (`uRain`). |
 | `src/weather.ts` | `createRainSystem()` — hujan GPU-wrapped `THREE.LineSegments` (450/1100/2000 tetes) yang berubah halus menjadi tetesan air melayang saat **Slow Motion**. |
 | `src/snow.ts` | Cuaca salju: butiran (350/900/1600) dan lapisan putih pada semua permukaan yang menghadap ke atas lewat satu uniform bersama (`uSnowCover`), tanpa kompilasi ulang shader. Benda yang tidak boleh memutih: `keepSnowOff(root)`. |
-| `src/xray.ts` | "Bongkar Gambar" (`B` / tombol 🔍): 6 langkah dari kerangka sampai kerja ban. Setelah mengubah lampu/fog/langit, panggil `xray.apply()` bila `xray.stage > 0`. |
+| `src/endlessRide.ts` | "Keliling Tanpa Ujung" (`L` / tombol 🛵): motor mengikuti jalur tertutup dengan gas dan setir biasa ditambah rel halus, menghindari mobil NPC, ganti suasana tiap putaran (`RIDE_MOODS` di `main.ts`), dan kamera naik sekali setelah putaran pertama. |
+| `src/rideRoute.ts` | Jalur hasil `scripts/build_ride_route.py`. Jangan disunting tangan; jalankan ulang skripnya bila peta berubah. |
 | `src/facades.ts` | Material prosedural PBR: 8 fasad Surabaya (cat mengelupas, karat, beton tua, kaca perkantoran), ruko/rolling door metalik ber-paku keling (`roughnessMap` + `metalnessMap`), atlas papan nama toko, **`verticalNeonAtlas`** (8 papan neon vertikal Surabaya), aspal & trotoar ber-bump/roughness, serta **`guidingBlock`** kuning taktil 4×4. |
 | `src/decals.ts` | Atlas decal RGBA 1024×512 (retak aspal, tambalan bitumen, noda oli, manhole, kisi selokan, retak semen, bekas permen karet, daun gugur) tergabung 1 draw-call per chunk. |
 | `src/landmarks.ts` | Tugu Pahlawan, Museum 10 Nopember, Gedung Siola, Hotel Majapahit, dan halte baja ber-paku keling **`HALTE PAHLAWAN`** (`71.8, 48.0`) & **`HALTE SIOLA`** (`-100.0, 1110.0`) lengkap dengan pipa konduit & neon/lampu tua bergetar lembut. |
@@ -78,13 +79,13 @@ Batasan produk yang **tidak boleh dilanggar**:
 ## 5. Build, Pengujian & QA Hook
 - **Install & Build**: `npm ci` lalu `npm run build` (`tsc --noEmit && vite build`). Wajib exit code `0` tanpa error TypeScript maupun Vite.
 - **Tes bermain otomatis**: `npm run build && npm test` memainkan hasil build di browser tanpa layar. `npm test -- road car` untuk skenario tertentu, `--shots` untuk gambar di `tests/shots/`.
-  - Skenario (`tests/play.cjs`): `foot` (joystick dan kamera), `bump` (tidak menembus mobil), `car` (gas sambil geser, FOV), `road` (aspal tidak berkedip), `hud` (tombol muat, tombol `N`), `weather` (hujan/salju/cerah, belokan melebar di salju), `xray` (langkah Bongkar Gambar), `tires` (beban pindah antar ban).
+  - Skenario (`tests/play.cjs`): `foot` (joystick dan kamera), `bump` (tidak menembus mobil), `car` (gas sambil geser, FOV), `road` (aspal tidak berkedip), `hud` (tombol muat, tombol `N`), `weather` (hujan/salju/cerah, belokan melebar di salju), `ride` (keliling otomatis, ganti suasana, ambil alih), `tires` (beban pindah antar ban).
   - Butuh Playwright. Di Claude Code cloud sudah ada. Di tempat lain: `npm i --no-save playwright && npx playwright install chromium`.
   - FPS di browser uji tidak mewakili HP, karena berjalan tanpa GPU.
 - **Dev Server**: `npx vite --port 4173 --host 127.0.0.1`
 - **Hook QA Global** (`window.__KOTA_KENZO__`):
   - `isReady()`, `startGame()`, `getState()` (mencakup `mode`, `timeOfDay`, `quality`, `raining`, `slowMo`, `timeScale`, `musicEnabled`, `driftAmount`, `fps`, `fov`, `chunks`, `crowdCount`, `physicsProps`, `playerStridePhase`, `drawCalls`, `triangles`, `vehicles`).
-  - `setTimeOfDay(mode)`, `setQuality(q)`, `setRain(active)`, `setWeather('rain'|'snow'|'clear')`, `setXray(0..6)`, `setSlowMo(active)`, `setMusic(active)`.
+  - `setTimeOfDay(mode)`, `setQuality(q)`, `setRain(active)`, `setWeather('rain'|'snow'|'clear')`, `toggleRide()`, `skipRideTo(0..1)`, `setSlowMo(active)`, `setMusic(active)`.
   - `setCameraPose(pos, look)`, `enterVehicleById(id)`, `exitCurrentVehicle()`, `teleportPlayer(x, z, heading)`, `driveActiveVehicle(x, z, heading, speed)`.
 
 ## 6. Checklist Verifikasi Visual

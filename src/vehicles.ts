@@ -665,7 +665,10 @@ export class ArcadeVehicle {
     // A motorbike leans into the turn, more so at speed; a car body rolls on its springs
     const pace = Math.min(1, Math.abs(this.speed) / this.maxSpeed);
     if (this.kind === 'motorbike') {
-      const leanTarget = steerInput * speedFactor * (0.2 + 0.3 * pace);
+      // Lean with the wheel or with the corner itself, whichever asks for more
+      const steerLean = steerInput * speedFactor * (0.2 + 0.3 * pace);
+      const cornerLean = THREE.MathUtils.clamp(-this.accelSide / 12, -0.5, 0.5);
+      const leanTarget = Math.abs(cornerLean) > Math.abs(steerLean) ? cornerLean : steerLean;
       this.chassis.rotation.z = THREE.MathUtils.lerp(this.chassis.rotation.z, leanTarget, Math.min(1, dt * 8));
     }
     this.updateSuspension(dt, pace);

@@ -23,7 +23,7 @@ Mini open-world 3D ramah anak berlatar peta asli **Surabaya** (Tugu Pahlawan →
   - `H`: Klakson
   - `N`: Ganti **Senja / Siang / Malam**
   - `U`: Ganti **Hujan / Salju / Cerah** (jalan basah dan bersalju lebih licin)
-  - `B`: **Bongkar Gambar** (tombol 🔍): kerangka → bayangan → warna → cahaya → gambar jadi → kerja ban
+  - `L`: **Keliling Tanpa Ujung** (tombol 🛵): motor berjalan sendiri, suasana berganti tiap putaran, setir atau gas untuk mengambil alih
   - `T`: Toggle **Slow Motion**
   - `M`: Toggle **Musik Synth**
   - `C`: Jarak kamera · `R`: Kembali ke Tugu Pahlawan
