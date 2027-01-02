@@ -196,13 +196,13 @@ const scenarios = {
     await page.locator('#btn-ride').tap();
     await until(async () => (await state()).ride.active);
     const first = await state();
-    check('tombol memulai keliling naik motor', first.ride.active && first.mode === 'motor-bebek', first.mode);
+    check('tombol memulai keliling naik motor', first.ride.active && first.mode === 'motor-sport', first.mode);
     const ridden = await page.evaluate(async () => {
       const out = [];
       for (let i = 0; i < 70; i++) {
         await new Promise(requestAnimationFrame);
         const s = window.__KOTA_KENZO__.getState();
-        out.push(s.vehicles.find((v) => v.id === 'motor-bebek').speed);
+        out.push(s.vehicles.find((v) => v.id === 'motor-sport').speed);
       }
       return { top: Math.max(...out), last: out[out.length - 1], progress: window.__KOTA_KENZO__.getState().ride.progress };
     });
@@ -222,7 +222,7 @@ const scenarios = {
     await until(async () => !(await state()).ride.active, 5000);
     await page.keyboard.up('d');
     s = await state();
-    check('setir mengambil alih', !s.ride.active && s.mode === 'motor-bebek', s.ride.active ? 'masih otomatis' : s.mode);
+    check('setir mengambil alih', !s.ride.active && s.mode === 'motor-sport', s.ride.active ? 'masih otomatis' : s.mode);
   },
 
   // Gas loads the rear tyres, a right turn loads the left ones

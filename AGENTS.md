@@ -25,7 +25,7 @@ Batasan produk yang **tidak boleh dilanggar**:
 | `src/reflections.ts` | Refleksi planar `Reflector` (`multisample: 0`) dan fallback `LowQualityWetShader` dengan mask 2-kanal OSM (`R` aspal, `G` trotoar; `taman`, `bangunan`, dan plaza Tugu `r=25m` di-mask `#000000`), genangan cermin bertepi lembap gelap, *wet-streak blur*, kilau matahari, dan riak cincin hujan (`uRain`). |
 | `src/weather.ts` | `createRainSystem()` — hujan GPU-wrapped `THREE.LineSegments` (450/1100/2000 tetes) yang berubah halus menjadi tetesan air melayang saat **Slow Motion**. |
 | `src/snow.ts` | Cuaca salju: butiran (350/900/1600) dan lapisan putih pada semua permukaan yang menghadap ke atas lewat satu uniform bersama (`uSnowCover`), tanpa kompilasi ulang shader. Benda yang tidak boleh memutih: `keepSnowOff(root)`. |
-| `src/endlessRide.ts` | "Keliling Tanpa Ujung" (`L` / tombol 🛵): motor mengikuti jalur tertutup dengan gas dan setir biasa ditambah rel halus, menghindari mobil NPC, ganti suasana tiap putaran (`RIDE_MOODS` di `main.ts`), dan kamera naik sekali setelah putaran pertama. |
+| `src/endlessRide.ts` | "Keliling Tanpa Ujung" (`L` / tombol 🏍️): motor mengikuti jalur tertutup dengan gas dan setir biasa ditambah rel halus, menghindari mobil NPC, ganti suasana tiap putaran (`RIDE_MOODS` di `main.ts`), dan kamera naik sekali setelah putaran pertama. |
 | `src/rideRoute.ts` | Jalur hasil `scripts/build_ride_route.py`. Jangan disunting tangan; jalankan ulang skripnya bila peta berubah. |
 | `src/facades.ts` | Material prosedural PBR: 8 fasad Surabaya (cat mengelupas, karat, beton tua, kaca perkantoran), ruko/rolling door metalik ber-paku keling (`roughnessMap` + `metalnessMap`), atlas papan nama toko, **`verticalNeonAtlas`** (8 papan neon vertikal Surabaya), aspal & trotoar ber-bump/roughness, serta **`guidingBlock`** kuning taktil 4×4. |
 | `src/decals.ts` | Atlas decal RGBA 1024×512 (retak aspal, tambalan bitumen, noda oli, manhole, kisi selokan, retak semen, bekas permen karet, daun gugur) tergabung 1 draw-call per chunk. |
@@ -34,7 +34,8 @@ Batasan produk yang **tidak boleh dilanggar**:
 | `src/crowd.ts` | Keramaian pejalan kaki Surabaya (`low: 14 / medium: 24 / high: 36`) dengan penghindaran tabrakan dan lambaian ramah. |
 | `src/gait.ts` | Solver langkah biomekanis tanpa *foot sliding* berbasis jarak tempuh pasca-kolisi. |
 | `src/character.ts` | Model Kenzo berartikulasi (`upperBody`, engkel `leftFoot`/`rightFoot`, landing squash, callback `onFootstep`). |
-| `src/vehicles.ts` | `ArcadeVehicle`: supercar **Mobil Merah** (*sculpted* curves, splitter karbon, spoiler GT, louvers, DRL & taillight bar, kaliper kuning), **Motor Skutik**, dan **Angkot Surabaya**; `frontWheelPivots` dengan *counter-steer*, satu pegas per ban dengan perpindahan beban (`getTires()`), cengkeraman menurut cuaca (`setGrip()`), dan arcade drift ramah anak. |
+| `src/vehicles.ts` | `ArcadeVehicle`: supercar **Mobil Merah** (*sculpted* curves, splitter karbon, spoiler GT, louvers, DRL & taillight bar, kaliper kuning), **Motor Sport**, dan **Angkot Surabaya**; `frontWheelPivots` dengan *counter-steer*, satu pegas per ban dengan perpindahan beban (`getTires()`), cengkeraman menurut cuaca (`setGrip()`), dan arcade drift ramah anak. |
+| `src/sportBike.ts` | Model **Motor Sport** (`createSportBike`): bodi melengkung `loft()`, semua bagian dengan bahan sama digabung jadi satu mesh ber-warna verteks. Pakai pola ini untuk model halus baru agar draw call tetap sedikit. |
 | `src/physicsProps.ts` | 75 prop rigid-body (tumpukan peti kayu, kardus, kerucut lalu lintas, tempat sampah, bola taman, dan 6 papan lipat kuning `HATI-HATI JALAN BASAH`) dengan pantulan, tidur otomatis, dan respawn senyap. |
 | `src/driveFeel.ts` | 3 sistem GPU pooled: asap ban *backlit* berputar (`MAX_SMOKE = 220`), semprotan air ban (`MAX_SPRAY = 200`), dan bekas ban memudar ring-buffer (`MAX_SKIDS = 260`), ditambah FOV kick, motion blur, dan shake halus. |
 | `src/camera.ts` | `FollowCamera` dengan orbit drag bebas, *handheld drift* saat jalan kaki, serta ayunan sudut samping & penurunan ketinggian dinamis saat drift/Slow Motion. |
@@ -102,7 +103,7 @@ Batasan produk yang **tidak boleh dilanggar**:
 - Jalankan `npm run build` dan cek `git status` sebelum push ke `main`.
 
 ## 8. Cara Kerja
-- Mulai dengan `git fetch origin main`; kerjakan di branch, lalu PR. Push ke `main` langsung menerbitkan situs, jadi gabungkan hanya bila pemilik memintanya.
+- Mulai dengan `git fetch origin main`; kerjakan di branch, lalu PR. Pemilik meminta PR selalu langsung digabung ke `main` setelah build dan semua tes lulus. Push ke `main` langsung menerbitkan situs, jadi jangan gabungkan bila ada tes yang gagal.
 - Bug: tunjukkan dulu masalahnya, perbaiki, lalu tambah pemeriksaan di `tests/play.cjs`. Jika hook QA berubah, perbarui tesnya.
 - Perubahan kontrol: perbarui juga tips di `index.html` dan bagian Kontrol di `README.md`.
 - Tombol baru harus berada di atas `#joystick-zone` dan `#look-zone`, dengan `pointer-events: auto`.

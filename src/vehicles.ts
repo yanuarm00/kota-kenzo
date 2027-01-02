@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { createSportBike } from './sportBike';
 import { createSignMaterial } from './palette';
 import { buildVehicleHeadlightBeams } from './volumetrics';
 import { createVehicleContactShadow } from './ao';
@@ -111,7 +112,7 @@ export class ArcadeVehicle {
     this.chassis.add(this.seatMount);
 
     if (opts.kind === 'car') this.buildRealisticRedCar();
-    else if (opts.kind === 'motorbike') this.buildRealisticScooter();
+    else if (opts.kind === 'motorbike') this.buildSportBike();
     else this.buildRealisticAngkot();
     this.wheelRestY = this.wheelMounts.map((w) => w.position.y);
     this.springs = this.wheelMounts.map(() => ({ squash: 0, vel: 0, load: 1 }));
@@ -128,10 +129,7 @@ export class ArcadeVehicle {
     isFront: boolean,
     withCaliper = false
   ) {
-    const mount = new THREE.Group();
-    mount.position.set(x, y, z);
-    const wheel = this.makeAlloyWheel(radius, width);
-    mount.add(wheel);
+    const mount = this.mountWheel(this.makeAlloyWheel(radius, width), x, y, z, isFront);
 
     if (withCaliper) {
       const caliperMat = new THREE.MeshStandardMaterial({
@@ -147,11 +145,17 @@ export class ArcadeVehicle {
       caliper.position.set(sideSign * width * 0.26, radius * 0.2, -radius * 0.34);
       mount.add(caliper);
     }
+  }
 
+  private mountWheel(wheel: THREE.Group, x: number, y: number, z: number, isFront: boolean): THREE.Group {
+    const mount = new THREE.Group();
+    mount.position.set(x, y, z);
+    mount.add(wheel);
     this.chassis.add(mount);
     this.wheelMounts.push(mount);
     this.wheelMeshes.push(wheel);
     if (isFront) this.frontWheelPivots.push(mount);
+    return mount;
   }
 
   private makeAlloyWheel(radius: number, width: number): THREE.Group {
@@ -379,101 +383,31 @@ export class ArcadeVehicle {
     this.addWheelAssembly(0.88, 0.34, -1.30, 0.34, 0.27, false, true);
   }
 
-  private buildRealisticScooter() {
-    const paint = this.makeCarPaint(0x1f6fb8, 0.22, 0.42);
-    const whiteTrim = this.makeCarPaint(0xf1f3f5, 0.26, 0.2);
-    const darkPlastic = new THREE.MeshStandardMaterial({ color: 0x20252d, roughness: 0.72, metalness: 0.15 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xe5e9f0, roughness: 0.14, metalness: 0.95 });
-
-    // Lower deck & rear side fairings
-    const deck = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.14, 1.15, 2, 0.04), darkPlastic);
-    deck.position.set(0, 0.30, -0.05);
-    deck.castShadow = true;
-    this.chassis.add(deck);
-
-    const rearBody = new THREE.Mesh(new RoundedBoxGeometry(0.50, 0.38, 0.92, 2, 0.10), paint);
-    rearBody.position.set(0, 0.56, -0.45);
-    rearBody.castShadow = true;
-    this.chassis.add(rearBody);
-
-    // Curved leg shield / front apron
-    const apron = new THREE.Mesh(new RoundedBoxGeometry(0.54, 0.72, 0.24, 2, 0.08), whiteTrim);
-    apron.position.set(0, 0.68, 0.52);
-    apron.rotation.x = -0.24;
-    apron.castShadow = true;
-    this.chassis.add(apron);
-
-    const frontNose = new THREE.Mesh(new RoundedBoxGeometry(0.38, 0.42, 0.24, 2, 0.08), paint);
-    frontNose.position.set(0, 0.78, 0.64);
-    frontNose.rotation.x = -0.20;
-    this.chassis.add(frontNose);
-
-    // Front mudguard
-    const mudguard = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.12, 0.42, 2, 0.05), paint);
-    mudguard.position.set(0, 0.52, 0.70);
-    this.chassis.add(mudguard);
-
-    // Steering column & handlebars + mirrors
-    const headCowl = new THREE.Mesh(new RoundedBoxGeometry(0.44, 0.18, 0.24, 2, 0.06), paint);
-    headCowl.position.set(0, 1.06, 0.48);
-    this.chassis.add(headCowl);
-
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.78, 8), darkPlastic);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 1.06, 0.44);
-    this.chassis.add(bar);
-
-    for (const mx of [-0.30, 0.30]) {
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.18, 6), chrome);
-      stem.position.set(mx, 1.15, 0.44);
-      this.chassis.add(stem);
-      const mir = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.07, 0.03, 1, 0.02), darkPlastic);
-      mir.position.set(mx * 1.15, 1.24, 0.44);
-      this.chassis.add(mir);
-    }
-
-    // Contoured leather seat
-    const seat = new THREE.Mesh(new RoundedBoxGeometry(0.40, 0.14, 0.82, 2, 0.06), darkPlastic);
-    seat.position.set(0, 0.78, -0.36);
-    seat.castShadow = true;
-    this.chassis.add(seat);
-
-    // Chrome exhaust muffler
-    const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.68, 10), chrome);
-    muffler.rotation.x = Math.PI / 2 - 0.12;
-    muffler.position.set(0.28, 0.34, -0.56);
-    this.chassis.add(muffler);
-
-    // Headlight & taillight
-    const mbHeadMat = new THREE.MeshStandardMaterial({
+  private buildSportBike() {
+    const headMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: new THREE.Color(0xfff1c4),
       emissiveIntensity: 0.75,
     });
-    const mbTailMat = new THREE.MeshStandardMaterial({
+    const tailMat = new THREE.MeshStandardMaterial({
       color: 0xff2b2b,
       emissive: new THREE.Color(0xff1e1e),
       emissiveIntensity: 0.65,
     });
-    this.headlightMats.push(mbHeadMat);
-    this.taillightMats.push(mbTailMat);
+    this.headlightMats.push(headMat);
+    this.taillightMats.push(tailMat);
 
-    const hl = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.12, 0.08, 1, 0.03), mbHeadMat);
-    hl.position.set(0, 1.05, 0.60);
-    this.chassis.add(hl);
+    const bike = createSportBike(headMat, tailMat);
+    this.chassis.add(bike.body);
 
-    const tl = new THREE.Mesh(new RoundedBoxGeometry(0.20, 0.10, 0.06, 1, 0.02), mbTailMat);
-    tl.position.set(0, 0.66, -0.92);
-    this.chassis.add(tl);
-
-    this.headlightBeams = buildVehicleHeadlightBeams([{ x: 0, y: 0.96, z: 0.68 }], 9, 1.8);
+    this.headlightBeams = buildVehicleHeadlightBeams([{ x: 0, y: 0.79, z: 0.84 }], 9, 1.8);
     this.chassis.add(this.headlightBeams);
 
     // Seat mount for Kenzo riding visibly
-    this.seatMount.position.set(0, 0.50, -0.22);
+    this.seatMount.position.set(0, 0.29, -0.26);
 
-    this.addWheelAssembly(0, 0.28, 0.70, 0.28, 0.14, true, false);
-    this.addWheelAssembly(0, 0.28, -0.72, 0.28, 0.16, false, false);
+    this.mountWheel(bike.frontWheel, 0, 0.31, 0.72, true);
+    this.mountWheel(bike.rearWheel, 0, 0.31, -0.72, false);
   }
 
   private buildRealisticAngkot() {

@@ -109,9 +109,9 @@ const vehicles: ArcadeVehicle[] = [
     heading: 0.06,
   }),
   new ArcadeVehicle({
-    id: 'motor-bebek',
-    name: 'Motor Skutik',
-    emoji: '🛵',
+    id: 'motor-sport',
+    name: 'Motor Sport',
+    emoji: '🏍️',
     kind: 'motorbike',
     x: 81.0,
     z: 32,
@@ -247,7 +247,7 @@ const ride = new EndlessRide(scene, (lap) => {
     showToast(`Ternyata jalannya cuma ${RIDE_LENGTH} meter! 🤯`, 6);
     ride.reveal();
   } else {
-    showToast(`Putaran ${lap + 1}! 🛵`, 2);
+    showToast(`Putaran ${lap + 1}! 🏍️`, 2);
   }
 });
 
@@ -274,7 +274,7 @@ function stopRide(notice: string) {
 
 function toggleRide() {
   if (ride.active) {
-    stopRide('Sekarang Kenzo yang pegang setir! 🛵');
+    stopRide('Sekarang Kenzo yang pegang setir! 🏍️');
     return;
   }
   const bike = vehicles.find((v) => v.kind === 'motorbike')!;
@@ -290,7 +290,7 @@ function toggleRide() {
     followCam.setManualPose(null);
     followCam.snap(bike.position, bike.heading, bike.kind);
     btnRide.classList.add('btn-ride-on');
-    showToast('Keliling tanpa ujung! Setir atau GAS untuk ambil alih 🛵', 3.5);
+    showToast('Keliling tanpa ujung! Setir atau GAS untuk ambil alih 🏍️', 3.5);
   });
 }
 
@@ -691,7 +691,7 @@ function tick(now: number) {
       const gasVal = input.gas ? 1 : Math.max(0, -input.joyY);
       const brakeVal = input.brake ? 1 : Math.max(0, input.joyY);
       if (ride.active && (gasVal > 0.3 || brakeVal > 0.3 || Math.abs(input.joyX) > 0.3 || input.drift)) {
-        stopRide('Sekarang Kenzo yang pegang setir! 🛵');
+        stopRide('Sekarang Kenzo yang pegang setir! 🏍️');
       }
       if (ride.active) ride.drive(simDt, activeVehicle, world.getTrafficCars());
       else activeVehicle.update(simDt, gasVal, brakeVal, input.joyX, world.resolveCircle, input.drift);
