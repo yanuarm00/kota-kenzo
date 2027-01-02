@@ -5,9 +5,11 @@ export interface InputState {
   jumpPressed: boolean; // edge-triggered
   gas: boolean;
   brake: boolean;
+  drift: boolean;
   enterPressed: boolean; // edge-triggered
   hornPressed: boolean; // edge-triggered
   cameraTogglePressed: boolean;
+  slowMoPressed: boolean;
   lookX: number; // pixels dragged on the right side since the last poll
   lookY: number;
   resetPressed: boolean;
@@ -23,11 +25,13 @@ export class GameControls {
   private touchRunToggle = false;
   private touchGas = false;
   private touchBrake = false;
+  private touchDrift = false;
 
   private pendingJump = false;
   private pendingEnter = false;
   private pendingHorn = false;
   private pendingCamera = false;
+  private pendingSlowMo = false;
   private pendingReset = false;
 
   private joyZone: HTMLElement;
@@ -39,6 +43,7 @@ export class GameControls {
   private btnEnter: HTMLButtonElement;
   private btnGas: HTMLButtonElement;
   private btnBrake: HTMLButtonElement;
+  private btnDrift: HTMLButtonElement;
   private btnHorn: HTMLButtonElement;
   private btnCamera: HTMLButtonElement;
   private btnReset: HTMLButtonElement;
@@ -59,6 +64,7 @@ export class GameControls {
     this.btnEnter = document.getElementById('btn-enter') as HTMLButtonElement;
     this.btnGas = document.getElementById('btn-gas') as HTMLButtonElement;
     this.btnBrake = document.getElementById('btn-brake') as HTMLButtonElement;
+    this.btnDrift = document.getElementById('btn-drift') as HTMLButtonElement;
     this.btnHorn = document.getElementById('btn-horn') as HTMLButtonElement;
     this.btnCamera = document.getElementById('btn-camera') as HTMLButtonElement;
     this.btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
@@ -226,6 +232,9 @@ export class GameControls {
     this.bindHoldButton(this.btnBrake, (down) => {
       this.touchBrake = down;
     });
+    this.bindHoldButton(this.btnDrift, (down) => {
+      this.touchDrift = down;
+    });
 
     this.btnCamera.addEventListener('click', () => {
       this.onFirstInteract();
@@ -258,6 +267,7 @@ export class GameControls {
         if (e.code === 'KeyE' || e.code === 'KeyF') this.pendingEnter = true;
         if (e.code === 'KeyH') this.pendingHorn = true;
         if (e.code === 'KeyC') this.pendingCamera = true;
+        if (e.code === 'KeyT') this.pendingSlowMo = true;
         if (e.code === 'KeyR') this.pendingReset = true;
       }
       this.keys.add(e.code);
@@ -269,6 +279,7 @@ export class GameControls {
       this.keys.clear();
       this.touchGas = false;
       this.touchBrake = false;
+      this.touchDrift = false;
     });
   }
 
@@ -303,17 +314,22 @@ export class GameControls {
 
     const joyX = Math.abs(this.touchJoyX) > 0.05 ? this.touchJoyX : kx;
     const joyY = Math.abs(this.touchJoyY) > 0.05 ? this.touchJoyY : ky;
+    const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const gasHeld = this.touchGas || this.keys.has('KeyW') || this.keys.has('ArrowUp');
+    const spaceDrift = this.keys.has('Space') && gasHeld && Math.abs(joyX) > 0.15;
 
     const state: InputState = {
       joyX: Math.max(-1, Math.min(1, joyX)),
       joyY: Math.max(-1, Math.min(1, joyY)),
-      running: this.touchRunToggle || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      running: this.touchRunToggle || shiftHeld,
       jumpPressed: this.pendingJump,
-      gas: this.touchGas || this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-      brake: this.touchBrake || this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.keys.has('Space'),
+      gas: gasHeld,
+      brake: this.touchBrake || this.keys.has('KeyS') || this.keys.has('ArrowDown') || (this.keys.has('Space') && !spaceDrift),
+      drift: this.touchDrift || shiftHeld || spaceDrift,
       enterPressed: this.pendingEnter,
       hornPressed: this.pendingHorn,
       cameraTogglePressed: this.pendingCamera,
+      slowMoPressed: this.pendingSlowMo,
       lookX: this.lookX,
       lookY: this.lookY,
       resetPressed: this.pendingReset,
@@ -325,6 +341,7 @@ export class GameControls {
     this.pendingEnter = false;
     this.pendingHorn = false;
     this.pendingCamera = false;
+    this.pendingSlowMo = false;
     this.pendingReset = false;
 
     return state;

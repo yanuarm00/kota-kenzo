@@ -1,19 +1,34 @@
-# Kota Kenzo — Surabaya Realistis (v6)
+# Kota Kenzo — Surabaya Realistis (v9)
 
 Mini open-world 3D ramah anak berlatar peta asli **Surabaya** (Tugu Pahlawan → Jl. Pahlawan → Jl. Gemblongan → Gedung Siola → Jl. Tunjungan → Hotel Majapahit) yang ringan untuk tablet Android & desktop.
 
-## Fitur Utama (v6)
+## Fitur Utama (v9)
 - **Peta Asli Surabaya (OpenStreetMap)**: Area ~1,5 × 2,0 km dengan 898 segmen jalan, 9.687 tapak bangunan, 29 taman/ruang hijau, sungai Kali Mas, dan landmark **Tugu Pahlawan** di titik pusat.
-- **Ruko & Landmark Surabaya Realistis**: Ruko lantai dasar dengan *rolling door*, etalase kaca, kanopi warna-warni, papan nama toko Indonesia generik, balkon, unit AC, lis atap, genteng terakota, dan toren air. Landmark ikonik **Tugu Pahlawan** (paku terbalik beralur + plaza radial + Museum 10 Nopember), **Gedung Siola** (menara sudut Art Deco berkubah), dan **Hotel Majapahit** (fasad kolonial putih + portiko pelana + bendera Merah-Putih) dibangun di tapak asli OSM.
-- **Persimpangan, Lampu Lalu Lintas & Vegetasi Tropis**: Zebra cross, garis henti, lampu lalu lintas animasi (merah/kuning/hijau menyala saat malam), lalu lintas NPC ramah anak, pohon angsana berkanopi lebar, palem tropis, serta rumput taman bertekstur.
-- **Karakter & Kendaraan Realistis**: Karakter anak ramah (Kenzo) dan 3 kendaraan proporsional yang bisa dinaiki — Mobil Merah, Motor Skutik, dan Angkot Surabaya (LYN C · Tunjungan) — dengan kontrol sentuh ramah anak & kontrol keyboard.
-- **Gameplay Ramah Anak**: Jalan, lari, lompat, naik/turun kendaraan, minimap interaktif, kolisi bangunan, dan 12 bintang koleksi di sepanjang rute Tugu Pahlawan hingga Hotel Majapahit. Tanpa kekerasan atau konten negatif.
-- **Rasa Ngebut tanpa Menambah Kecepatan**: motor rebah saat belok, suspensi, FOV melebar, blur tepi layar (Sedang/Tinggi), getaran kamera halus, dan debu ban. Getaran, blur, dan FOV mati otomatis bila perangkat memakai mode kurangi gerakan.
-- **Pengaturan Grafis**: Pilihan **Ringan / Sedang / Tinggi** serta toggle **Siang / Malam**.
+- **Realisme Material PBR & PMREM Metal**: Peta refleksi lingkungan prosedural (`PMREMGenerator`) untuk cat mobil metalik dan krom, fasad ruko dengan cat mengelupas, lelehan karat, beton tua, *rolling door* metalik ber-paku keling, *bump/roughness map* aspal & trotoar, serta jalur **tactile paving** kuning 4×4.
+- **Ruko, Halte Surabaya, Neon & Kabel Udara**: Seluruh 8 variasi fasad (termasuk gedung kaca), **Halte Pahlawan** & **Halte Siola** ber-baja hijau paku keling dengan pipa konduit dan lampu neon/lampu tua hangat, **8 variasi papan neon vertikal Surabaya** (`KOPI SBY`, `CAFE 24J`, `BAKSO SBY`, `ARCADE KZ`, `ESKRIM YUM`, `TOKO BUKU`, `RUJAK TOP`, `HOTEL SBY`), kabel utilitas melengkung, serta **lampu festoon hangat** yang menyala saat Senja & Malam.
+- **Pencahayaan Volumetrik & Kamera Nyata**: 3 mode waktu (**Senja / Siang / Malam**) dengan *sky dome* berhalo Mie, berkas sinar volumetrik & debu keemasan, kerucut lampu jalan Malam, *handheld drift* ringan saat berjalan kaki, serta optik kamera prosedural (*barrel distortion*, *chromatic aberration* sudut, *halation* highlight hangat, dan *film grain*).
+- **Hujan, Genangan Cermin & Riak Air**: Hujan GPU-wrapped yang bisa dinyalakan/dimatikan (`Hujan`/`Cerah`), genangan cermin bertepi lembap gelap terpetakan presisi ke aspal dan trotoar OSM (bebas meluber ke taman maupun plaza Tugu Pahlawan), lengkap dengan riak cincin konsentris saat hujan turun.
+- **Supercar Mobil Merah, Drift Ramah Anak & Slow Motion**: Mobil Merah berlekuk aerodinamis (*carbon splitter*, *side intake*, spoiler GT, *rear louvers*, DRL LED & lampu belakang penuh, kaliper kuning), roda depan berbelok/*counter-steer*, fisika *arcade drift* pemaaf (tanpa spinout), asap ban *backlit* berputar, semprotan air ban, bekas ban gelap memudar, serta **Slow Motion** (`T` atau otomatis singkat saat drift kencang) yang membekukan tetesan hujan & percikan air di udara sementara kamera tetap meluncur mulus.
+- **Ground Decals, Keramaian, Lalu Lintas & Prop Fisika**: Atlas decal 1 draw-call per chunk, pejalan kaki Surabaya tanpa *foot sliding* (hingga 36 NPC ramah), 10 mobil NPC & taksi kuning Surabaya, serta 75 prop rigid-body termasuk peti kayu, kardus, kerucut lalu lintas, tempat sampah, bola taman, dan papan lipat kuning `HATI-HATI JALAN BASAH`.
+- **Audio & Musik Synth Prosedural**: Efek suara ramah anak, suara hujan lembut, desis ban drift, dan musik *chill city-pop/synthwave* 104 BPM buatan kode Web Audio (melunak otomatis saat Slow Motion, tanpa file audio eksternal).
+- **Pengaturan Grafis**: Pilihan **Ringan / Sedang / Tinggi**, siklus **Senja / Siang / Malam**, toggle **Hujan**, **Slow-Mo**, dan **Musik**, serta dukungan `prefers-reduced-motion`.
 
 ## Kontrol
-- **Sentuh (Tablet/HP)**: Separuh kiri layar untuk gerak/setir (joystick muncul di posisi jempol), separuh kanan digeser untuk arah kamera, tombol kanan untuk Lompat/Gas, Naik/Turun kendaraan, dan Klakson/Rem.
-- **Keyboard**: `WASD` / Panah untuk gerak, seret mouse di separuh kanan layar untuk arah kamera, `Spasi` lompat / rem, `E` naik/turun kendaraan, `Shift` lari, `H` klakson, `N` Siang/Malam.
+- **Sentuh (Tablet/HP)**: Separuh kiri layar untuk gerak/setir (joystick muncul di posisi jempol), separuh kanan digeser untuk arah kamera, tombol kanan untuk Lompat/Gas/Rem/Drift/Klakson dan Naik/Turun kendaraan.
+- **Keyboard**:
+  - `WASD` / Panah: Gerak / Kemudi
+  - `Shift` (atau `Spasi` saat gas + belok): Lari / **Drift**
+  - `Spasi`: Lompat / Rem
+  - `E` / `F`: Naik / Turun kendaraan
+  - `H`: Klakson
+  - `N`: Ganti **Senja / Siang / Malam**
+  - `U`: Toggle **Hujan / Cerah**
+  - `T`: Toggle **Slow Motion**
+  - `M`: Toggle **Musik Synth**
+  - `C`: Jarak kamera · `R`: Kembali ke Tugu Pahlawan
+
+## Pengembangan & QA
+Jalankan `npm ci` lalu `npm run build` (`tsc --noEmit && vite build`). Lihat [`AGENTS.md`](./AGENTS.md) untuk dokumentasi arsitektur, lapisan elevasi Y, hook `window.__KOTA_KENZO__`, dan panduan kontribusi.
 
 ## Atribusi Peta & Lisensi
-Data jalan, bangunan, taman, dan perairan Surabaya berasal dari **© OpenStreetMap contributors** (lisensi [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)), diproses satu kali saat build (`scripts/build_surabaya_map.py`) menjadi aset statis `public/data/surabaya-map.json`. Lihat `CREDITS.md` untuk daftar lengkap aset & lisensi.
+Data jalan, bangunan, taman, dan perairan Surabaya berasal dari **© OpenStreetMap contributors** (lisensi [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)), diproses satu kali saat build (`scripts/build_surabaya_map.py`) menjadi aset statis `public/data/surabaya-map.json`. Lihat [`CREDITS.md`](./CREDITS.md) untuk daftar lengkap aset & lisensi.

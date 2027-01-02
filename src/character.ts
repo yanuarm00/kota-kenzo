@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createContactShadowMaterial } from './ao';
+import { applyGroundedGait, type GaitRig } from './gait';
 
 function createRealisticBoyFaceTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -37,38 +38,32 @@ function createRealisticBoyFaceTexture(): THREE.CanvasTexture {
 
   // Natural-proportioned eyes (smaller, subtle, friendly, NOT cartoon)
   for (const ex of [214, 298]) {
-    // Subtle upper eyelid crease
     ctx.strokeStyle = 'rgba(120, 75, 48, 0.45)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(ex, 252, 16, Math.PI * 1.15, Math.PI * 1.85);
     ctx.stroke();
 
-    // Sclera (soft off-white)
     ctx.fillStyle = '#f7f3ee';
     ctx.beginPath();
     ctx.ellipse(ex, 252, 15, 9.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Dark brown iris
     ctx.fillStyle = '#3b2418';
     ctx.beginPath();
     ctx.arc(ex, 252, 7.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pupil
     ctx.fillStyle = '#140c08';
     ctx.beginPath();
     ctx.arc(ex, 252, 4.0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle specular catchlight
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(ex - 2.6, 249, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Upper lash line
     ctx.strokeStyle = '#241610';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
@@ -82,7 +77,7 @@ function createRealisticBoyFaceTexture(): THREE.CanvasTexture {
   ctx.ellipse(256, 286, 8, 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Gentle natural smile (subtle lips, not wide cartoon arc)
+  // Gentle natural smile
   ctx.strokeStyle = '#995544';
   ctx.lineWidth = 4.5;
   ctx.lineCap = 'round';
@@ -101,9 +96,15 @@ function createRealisticBoyFaceTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const TWO_PI = Math.PI * 2;
+const LEG_LENGTH = 0.535;
+const STEP_HALF_WALK = 0.30; // stride = 1.20m
+const STEP_HALF_RUN = 0.44;  // stride = 1.76m (+ slight aerial gain -> effective ~2.25m)
+
 export class RealisticKidPlayer {
   readonly root = new THREE.Group();
   readonly body = new THREE.Group();
+  private upperBody = new THREE.Group();
   private headGroup = new THREE.Group();
   private leftArm: THREE.Group;
   private rightArm: THREE.Group;
@@ -113,14 +114,24 @@ export class RealisticKidPlayer {
   private rightLeg: THREE.Group;
   private leftShin: THREE.Group;
   private rightShin: THREE.Group;
+  private leftFoot: THREE.Group;
+  private rightFoot: THREE.Group;
   private contactShadow: THREE.Mesh;
+  private gaitRig: GaitRig;
 
   position = new THREE.Vector3(64, 0.04, 18);
   heading = -1.85;
   vy = 0;
   onGround = true;
   readonly radius = 0.42;
-  private animPhase = 0;
+
+  private stridePhase = 0;
+  private lastStepHalfIdx = 0;
+  private moveBlend = 0;
+  private runBlend = 0;
+  private idleTime = 0;
+  private landSquash = 0;
+  private ridingMotorbike = false;
 
   constructor() {
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b48c, roughness: 0.62, metalness: 0.02 });
@@ -138,64 +149,62 @@ export class RealisticKidPlayer {
     const packMat = new THREE.MeshStandardMaterial({ color: 0xe0a228, roughness: 0.76 });
     const strapMat = new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.82 });
 
-    // Contact shadow
+    // Soft feathered contact shadow above wet road plane
     this.contactShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.36, 20),
-      createContactShadowMaterial()
+      new THREE.CircleGeometry(0.42, 20),
+      createContactShadowMaterial(0.45)
     );
     this.contactShadow.rotation.x = -Math.PI / 2;
-    this.contactShadow.position.y = 0.015;
+    this.contactShadow.position.y = 0.026;
+    this.contactShadow.renderOrder = 3;
     this.root.add(this.contactShadow);
 
-    // Sculpted LatheGeometry torso (~6-year-old boy, total height ~1.28m)
-    // Hip y=0.60 .. Shoulder y=1.00
-    const torsoPts = [
-      new THREE.Vector2(0.01, 0.56),
-      new THREE.Vector2(0.125, 0.58),
-      new THREE.Vector2(0.132, 0.68),
-      new THREE.Vector2(0.122, 0.78),
-      new THREE.Vector2(0.138, 0.90),
-      new THREE.Vector2(0.145, 0.98),
-      new THREE.Vector2(0.095, 1.02),
-      new THREE.Vector2(0.048, 1.03),
-    ];
-    const torsoGeo = new THREE.LatheGeometry(torsoPts, 16);
-    torsoGeo.scale(1.06, 1.0, 0.74);
-    const torso = new THREE.Mesh(torsoGeo, shirtMat);
-    torso.castShadow = true;
-    torso.receiveShadow = true;
-    this.body.add(torso);
-
-    // Crew-neck collar trim
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.012, 8, 16), collarMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 1.025;
-    this.body.add(collar);
-
-    // Denim pelvis/hips section
+    // Denim pelvis/hips section (directly on body)
     const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.116, 0.116, 0.12, 14), denimMat);
     hips.scale.set(1.06, 1, 0.74);
     hips.position.y = 0.57;
     hips.castShadow = true;
     this.body.add(hips);
 
-    // Realistic neck
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.046, 0.08, 12), skinMat);
-    neck.position.y = 1.055;
-    neck.castShadow = true;
-    this.body.add(neck);
+    // Upper body pivot at waist (y = 0.56) for natural counter-twist & run lean
+    this.upperBody.position.set(0, 0.56, 0);
+    this.body.add(this.upperBody);
 
-    // Sculpted realistic head (~0.21m tall -> ~1:6 ratio, natural 6yo proportions)
-    this.headGroup.position.set(0, 1.165, 0.008);
+    const torsoPts = [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.125, 0.02),
+      new THREE.Vector2(0.132, 0.12),
+      new THREE.Vector2(0.122, 0.22),
+      new THREE.Vector2(0.138, 0.34),
+      new THREE.Vector2(0.145, 0.42),
+      new THREE.Vector2(0.095, 0.46),
+      new THREE.Vector2(0.048, 0.47),
+    ];
+    const torsoGeo = new THREE.LatheGeometry(torsoPts, 16);
+    torsoGeo.scale(1.06, 1.0, 0.74);
+    const torso = new THREE.Mesh(torsoGeo, shirtMat);
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    this.upperBody.add(torso);
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.012, 8, 16), collarMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.465;
+    this.upperBody.add(collar);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.046, 0.08, 12), skinMat);
+    neck.position.y = 0.495;
+    neck.castShadow = true;
+    this.upperBody.add(neck);
+
+    this.headGroup.position.set(0, 0.605, 0.008);
     const headGeo = new THREE.SphereGeometry(0.102, 22, 18);
     headGeo.scale(0.94, 1.08, 0.98);
     const headMesh = new THREE.Mesh(headGeo, faceMat);
-    // Rotate sphere UV so front face (u=0.5) faces +Z
     headMesh.rotation.y = -Math.PI / 2;
     headMesh.castShadow = true;
     this.headGroup.add(headMesh);
 
-    // Subtle 3D nose bridge & ears
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.026, 8), skinMat);
     nose.rotation.x = Math.PI * 0.42;
     nose.position.set(0, -0.008, 0.102);
@@ -208,7 +217,6 @@ export class RealisticKidPlayer {
       this.headGroup.add(ear);
     }
 
-    // Natural layered dark-brown hair mesh (back/top + sculpted sideburns + combed side-part fringe)
     const hairMain = new THREE.Mesh(
       new THREE.SphereGeometry(0.108, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
       hairMat
@@ -219,13 +227,11 @@ export class RealisticKidPlayer {
     hairMain.castShadow = true;
     this.headGroup.add(hairMain);
 
-    // Hair back nape coverage
     const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.096, 14, 12), hairMat);
     hairBack.scale.set(0.95, 0.92, 0.75);
     hairBack.position.set(0, 0.004, -0.036);
     this.headGroup.add(hairBack);
 
-    // Soft side-swept bangs above forehead (leaving eyes completely clear!)
     const bangs = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.075, 6, 10), hairMat);
     bangs.rotation.z = Math.PI / 2 - 0.16;
     bangs.position.set(0.012, 0.078, 0.068);
@@ -236,50 +242,66 @@ export class RealisticKidPlayer {
       sideLock.position.set(sx * 0.088, 0.028, 0.008);
       this.headGroup.add(sideLock);
     }
-    this.body.add(this.headGroup);
+    this.upperBody.add(this.headGroup);
 
-    // Contoured casual canvas backpack
     const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.13, 6, 12), packMat);
     pack.scale.set(1.18, 1.0, 0.65);
-    pack.position.set(0, 0.80, -0.132);
+    pack.position.set(0, 0.24, -0.132);
     pack.castShadow = true;
-    this.body.add(pack);
+    this.upperBody.add(pack);
     const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.095, 0.035), strapMat);
-    packPocket.position.set(0, 0.74, -0.184);
-    this.body.add(packPocket);
+    packPocket.position.set(0, 0.18, -0.184);
+    this.upperBody.add(packPocket);
 
     for (const sx of [-0.078, 0.078]) {
       const strap = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.010, 6, 14, Math.PI), strapMat);
       strap.rotation.y = Math.PI / 2;
-      strap.position.set(sx, 0.90, -0.055);
-      this.body.add(strap);
+      strap.position.set(sx, 0.34, -0.055);
+      this.upperBody.add(strap);
     }
 
-    // Articulated arms (shoulder -> upper arm -> elbow -> forearm -> hand)
     const lArm = this.buildArm(-1, shirtMat, skinMat);
     this.leftArm = lArm.upper;
     this.leftForearm = lArm.lower;
-    this.leftArm.position.set(-0.158, 0.96, 0);
-    this.body.add(this.leftArm);
+    this.leftArm.position.set(-0.158, 0.40, 0);
+    this.upperBody.add(this.leftArm);
 
     const rArm = this.buildArm(1, shirtMat, skinMat);
     this.rightArm = rArm.upper;
     this.rightForearm = rArm.lower;
-    this.rightArm.position.set(0.158, 0.96, 0);
-    this.body.add(this.rightArm);
+    this.rightArm.position.set(0.158, 0.40, 0);
+    this.upperBody.add(this.rightArm);
 
-    // Articulated legs (hip -> thigh -> knee -> shin -> sneaker)
     const lLeg = this.buildLeg(denimMat, shoeMat, soleMat);
     this.leftLeg = lLeg.upper;
     this.leftShin = lLeg.lower;
+    this.leftFoot = lLeg.foot;
     this.leftLeg.position.set(-0.072, 0.54, 0);
     this.body.add(this.leftLeg);
 
     const rLeg = this.buildLeg(denimMat, shoeMat, soleMat);
     this.rightLeg = rLeg.upper;
     this.rightShin = rLeg.lower;
+    this.rightFoot = rLeg.foot;
     this.rightLeg.position.set(0.072, 0.54, 0);
     this.body.add(this.rightLeg);
+
+    this.gaitRig = {
+      body: this.body,
+      upperBody: this.upperBody,
+      head: this.headGroup,
+      leftArm: this.leftArm,
+      rightArm: this.rightArm,
+      leftForearm: this.leftForearm,
+      rightForearm: this.rightForearm,
+      leftLeg: this.leftLeg,
+      rightLeg: this.rightLeg,
+      leftShin: this.leftShin,
+      rightShin: this.rightShin,
+      leftFoot: this.leftFoot,
+      rightFoot: this.rightFoot,
+      legLength: LEG_LENGTH,
+    };
 
     this.root.add(this.body);
     this.syncTransform();
@@ -326,7 +348,7 @@ export class RealisticKidPlayer {
     denimMat: THREE.Material,
     shoeMat: THREE.Material,
     soleMat: THREE.Material
-  ): { upper: THREE.Group; lower: THREE.Group } {
+  ): { upper: THREE.Group; lower: THREE.Group; foot: THREE.Group } {
     const upper = new THREE.Group();
     const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.049, 0.19, 6, 12), denimMat);
     thigh.position.y = -0.125;
@@ -341,43 +363,60 @@ export class RealisticKidPlayer {
     shin.castShadow = true;
     lower.add(shin);
 
-    // Sculpted sneaker with sole & toe cap
+    // Articulated ankle pivot for realistic heel-strike / mid-stance / toe-off
+    const foot = new THREE.Group();
+    foot.position.set(0, -0.23, 0);
+
     const shoeUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.075, 6, 10), shoeMat);
     shoeUpper.rotation.x = Math.PI / 2;
     shoeUpper.scale.set(1.0, 1.0, 0.78);
-    shoeUpper.position.set(0, -0.245, 0.035);
+    shoeUpper.position.set(0, -0.015, 0.035);
     shoeUpper.castShadow = true;
-    lower.add(shoeUpper);
+    foot.add(shoeUpper);
 
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.024, 0.165), soleMat);
-    sole.position.set(0, -0.268, 0.032);
-    lower.add(sole);
+    sole.position.set(0, -0.038, 0.032);
+    foot.add(sole);
 
+    lower.add(foot);
     upper.add(lower);
-    return { upper, lower };
+    return { upper, lower, foot };
+  }
+
+  getStridePhase(): number {
+    return this.stridePhase;
   }
 
   setRidingMotorbikePose(active: boolean) {
+    this.ridingMotorbike = active;
     this.contactShadow.visible = !active;
+    this.upperBody.rotation.set(active ? 0.14 : 0, 0, 0);
+    this.body.rotation.set(0, 0, 0);
+    this.body.position.y = 0;
+    this.headGroup.rotation.set(0, 0, 0);
+    this.leftFoot.rotation.set(0, 0, 0);
+    this.rightFoot.rotation.set(0, 0, 0);
     if (active) {
       this.leftLeg.rotation.x = -0.95;
       this.rightLeg.rotation.x = -0.95;
       this.leftShin.rotation.x = 1.05;
       this.rightShin.rotation.x = 1.05;
-      this.leftArm.rotation.x = -0.82;
-      this.rightArm.rotation.x = -0.82;
+      this.leftArm.rotation.set(-0.82, 0, -0.06);
+      this.rightArm.rotation.set(-0.82, 0, 0.06);
       this.leftForearm.rotation.x = -0.35;
       this.rightForearm.rotation.x = -0.35;
-      this.body.position.y = 0;
     } else {
       this.leftLeg.rotation.x = 0;
       this.rightLeg.rotation.x = 0;
       this.leftShin.rotation.x = 0;
       this.rightShin.rotation.x = 0;
-      this.leftArm.rotation.x = 0;
-      this.rightArm.rotation.x = 0;
+      this.leftArm.rotation.set(0, 0, -0.05);
+      this.rightArm.rotation.set(0, 0, 0.05);
       this.leftForearm.rotation.x = -0.14;
       this.rightForearm.rotation.x = -0.14;
+      this.moveBlend = 0;
+      this.runBlend = 0;
+      this.landSquash = 0;
     }
   }
 
@@ -388,10 +427,16 @@ export class RealisticKidPlayer {
     running: boolean,
     jumpPressed: boolean,
     resolveCircle: (x: number, z: number, radius: number) => { x: number; z: number },
-    onJump?: () => void
+    onJump?: () => void,
+    onFootstep?: (running: boolean) => void
   ) {
+    if (this.ridingMotorbike) return;
+
+    this.idleTime += dt;
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
     const mag = Math.hypot(moveX, moveZ);
-    const speed = running ? 11.5 : 6.2;
+    const speed = running ? 8.0 : 3.8;
 
     if (mag > 0.08) {
       const nx = moveX / Math.max(1, mag);
@@ -405,13 +450,23 @@ export class RealisticKidPlayer {
 
       const targetHeading = Math.atan2(nx, nz);
       this.heading = lerpAngle(this.heading, targetHeading, Math.min(1, dt * 12));
-      this.animPhase += dt * (running ? 13.5 : 9.2) * Math.min(1, mag);
-    } else {
-      this.animPhase = 0;
     }
 
+    // Actual post-collision horizontal distance moved -> zero foot sliding!
+    const movedDist = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+    const actualSpeed = dt > 1e-4 ? movedDist / dt : 0;
+
+    const targetMoveBlend = actualSpeed > 0.25 ? Math.min(1, actualSpeed / 2.6) : 0;
+    const targetRunBlend = running && actualSpeed > 4.2 ? Math.min(1, (actualSpeed - 3.8) / 3.2) : 0;
+    this.moveBlend += (targetMoveBlend - this.moveBlend) * (1 - Math.exp(-10 * dt));
+    this.runBlend += (targetRunBlend - this.runBlend) * (1 - Math.exp(-8 * dt));
+
+    const strideLength = THREE.MathUtils.lerp(4 * STEP_HALF_WALK, 4 * STEP_HALF_RUN + 0.45, this.runBlend);
+    const stepHalf = THREE.MathUtils.lerp(STEP_HALF_WALK, STEP_HALF_RUN, this.runBlend);
+
+    const wasOnGround = this.onGround;
     if (jumpPressed && this.onGround) {
-      this.vy = 8.8;
+      this.vy = 8.4;
       this.onGround = false;
       onJump?.();
     }
@@ -420,41 +475,49 @@ export class RealisticKidPlayer {
 
     const groundY = 0.04;
     if (this.position.y <= groundY) {
+      if (!wasOnGround && this.vy < -3.0) {
+        this.landSquash = Math.min(1, Math.abs(this.vy) / 10.0);
+        onFootstep?.(true);
+      }
       this.position.y = groundY;
       this.vy = 0;
       this.onGround = true;
     }
+    this.landSquash *= Math.exp(-12 * dt);
+
+    if (this.onGround && movedDist > 1e-4) {
+      this.stridePhase += (movedDist / strideLength) * TWO_PI;
+      const halfIdx = Math.floor(this.stridePhase / Math.PI);
+      if (halfIdx !== this.lastStepHalfIdx) {
+        this.lastStepHalfIdx = halfIdx;
+        if (this.moveBlend > 0.35) onFootstep?.(this.runBlend > 0.45);
+      }
+    }
 
     if (!this.onGround) {
-      this.leftArm.rotation.x = -1.6;
-      this.rightArm.rotation.x = -1.6;
-      this.leftForearm.rotation.x = -0.5;
-      this.rightForearm.rotation.x = -0.5;
-      this.leftLeg.rotation.x = 0.32;
-      this.rightLeg.rotation.x = -0.32;
-      this.leftShin.rotation.x = 0.45;
-      this.rightShin.rotation.x = 0.45;
-    } else if (mag > 0.08) {
-      const swing = Math.sin(this.animPhase) * (running ? 0.78 : 0.52);
-      this.leftLeg.rotation.x = swing;
-      this.rightLeg.rotation.x = -swing;
-      this.leftShin.rotation.x = Math.max(0, -Math.cos(this.animPhase) * (running ? 0.75 : 0.45));
-      this.rightShin.rotation.x = Math.max(0, Math.cos(this.animPhase) * (running ? 0.75 : 0.45));
-      this.leftArm.rotation.x = -swing * 0.72;
-      this.rightArm.rotation.x = swing * 0.72;
-      this.leftForearm.rotation.x = -0.22 - Math.max(0, swing * 0.35);
-      this.rightForearm.rotation.x = -0.22 - Math.max(0, -swing * 0.35);
-      this.body.position.y = Math.abs(Math.sin(this.animPhase)) * 0.045;
-    } else {
-      this.leftLeg.rotation.x *= 0.82;
-      this.rightLeg.rotation.x *= 0.82;
-      this.leftShin.rotation.x *= 0.82;
-      this.rightShin.rotation.x *= 0.82;
-      this.leftArm.rotation.x *= 0.82;
-      this.rightArm.rotation.x *= 0.82;
-      this.leftForearm.rotation.x = -0.14;
-      this.rightForearm.rotation.x = -0.14;
+      this.body.rotation.set(0, 0, 0);
       this.body.position.y = 0;
+      this.upperBody.rotation.set(0.08, 0, 0);
+      this.headGroup.rotation.set(-0.08, 0, 0);
+      this.leftArm.rotation.set(-1.55, 0, -0.18);
+      this.rightArm.rotation.set(-1.55, 0, 0.18);
+      this.leftForearm.rotation.x = -0.45;
+      this.rightForearm.rotation.x = -0.45;
+      this.leftLeg.rotation.x = 0.28;
+      this.rightLeg.rotation.x = -0.34;
+      this.leftShin.rotation.x = 0.48;
+      this.rightShin.rotation.x = 0.48;
+      this.leftFoot.rotation.x = 0.18;
+      this.rightFoot.rotation.x = 0.18;
+    } else {
+      applyGroundedGait(this.gaitRig, {
+        phase: this.stridePhase,
+        moveBlend: this.moveBlend,
+        runBlend: this.runBlend,
+        idleTime: this.idleTime,
+        landSquash: this.landSquash,
+        stepHalf,
+      });
     }
 
     this.syncTransform();
@@ -467,7 +530,8 @@ export class RealisticKidPlayer {
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
-  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
-  if (diff < -Math.PI) diff += Math.PI * 2;
+  let diff = ((b - a + Math.PI) % TWO_PI) - Math.PI;
+  if (diff < -Math.PI) diff += TWO_PI;
   return a + diff * t;
 }
+

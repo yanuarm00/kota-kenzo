@@ -9,7 +9,8 @@ import { DriveFeel } from './driveFeel';
 import { SurabayaMinimap } from './minimap';
 import { sfx } from './audio';
 import { createPostProcessing, type GraphicsQuality } from './postprocessing';
-import { createSkyDome, installAtmosphereFog, SKY } from './atmosphere';
+import { createSkyDome, createProceduralEnvironment, installAtmosphereFog, SKY, SUN_DIR, type TimeOfDay } from './atmosphere';
+import { createRainSystem } from './weather';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({
@@ -22,34 +23,38 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
+const envMaps = createProceduralEnvironment(renderer);
 const skyDome = createSkyDome();
 skyDome.mesh.scale.setScalar(4.0); // radius 800m for 1.5x2km city
 scene.add(skyDome.mesh);
+const rain = createRainSystem();
+scene.add(rain.mesh);
 const atmosphereFog = installAtmosphereFog(scene);
-scene.fog = new THREE.Fog(SKY.day.horizon, 120, 640);
+scene.fog = new THREE.Fog(SKY.golden.horizon, 95, 560);
 
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.3, 950);
 const followCam = new FollowCamera(camera);
 const post = createPostProcessing(renderer, scene, camera);
 const driveFeel = new DriveFeel(scene, camera, post.setSpeedBlur);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-// Warm Surabaya sun + cool sky fill
-const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5c6858, 1.0);
+// Warm Surabaya golden-hour sun + cool sky fill
+const hemi = new THREE.HemisphereLight(0x9ec5f0, 0x6b5642, 0.82);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffe7c2, 1.5);
+const sun = new THREE.DirectionalLight(0xffcf88, 2.15);
 sun.shadow.radius = 3;
 sun.shadow.normalBias = 0.03;
-sun.position.set(60, 95, 50);
+sun.position.copy(SUN_DIR.golden).multiplyScalar(115);
 sun.castShadow = true;
 sun.shadow.mapSize.width = 1024;
 sun.shadow.mapSize.height = 1024;
-sun.shadow.camera.near = 10;
-sun.shadow.camera.far = 260;
-const shadowSpan = 65;
+sun.shadow.camera.near = 5;
+sun.shadow.camera.far = 280;
+const shadowSpan = 76;
 sun.shadow.camera.left = -shadowSpan;
 sun.shadow.camera.right = shadowSpan;
 sun.shadow.camera.top = shadowSpan;
@@ -129,6 +134,9 @@ const toastEl = document.getElementById('toast')!;
 const startOverlay = document.getElementById('start-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnTime = document.getElementById('btn-time') as HTMLButtonElement;
+const btnRain = document.getElementById('btn-rain') as HTMLButtonElement;
+const btnSlowMo = document.getElementById('btn-slowmo') as HTMLButtonElement;
+const btnMusic = document.getElementById('btn-music') as HTMLButtonElement;
 const btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
 const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
 const minimapLabel = document.getElementById('minimap-label')!;
@@ -140,7 +148,13 @@ let activeVehicle: ArcadeVehicle | null = null;
 let nearestVehicle: ArcadeVehicle | null = null;
 let starsCollected = 0;
 let toastTimer = 0;
-let isNightMode = false;
+let timeMode: TimeOfDay = 'golden';
+let rainActive = true;
+let manualSlowMo = false;
+let autoSlowMoTimer = 0;
+let autoSlowMoCooldown = 0;
+let timeScale = 1.0;
+let musicEnabled = true;
 let currentQuality: GraphicsQuality = 'medium';
 let manualQualityLocked = false;
 let fpsFrames = 0;
@@ -176,9 +190,35 @@ function setIconButton(btn: HTMLButtonElement, icon: string, label: string) {
   btn.querySelector('.icon-btn-label')!.textContent = label;
 }
 
+function applyRain(active: boolean, showNotice = false) {
+  rainActive = active;
+  rain.setRain(active);
+  if (world) world.setRain(active);
+  setIconButton(btnRain, active ? '🌧️' : '☁️', active ? 'Hujan' : 'Cerah');
+  btnRain.classList.toggle('btn-rain-on', active);
+  if (showNotice) showToast(active ? 'Hujan & riak genangan aktif! 🌧️' : 'Cuaca cerah! ☀️', 1.8);
+}
+
+function applyManualSlowMo(active: boolean, showNotice = false) {
+  manualSlowMo = active;
+  if (active) autoSlowMoTimer = 0;
+  btnSlowMo.classList.toggle('btn-slowmo-on', active);
+  if (showNotice) showToast(active ? 'SLOW MOTION aktif! ⏱️' : 'Kecepatan normal ▶️', 1.6);
+}
+
+function applyMusic(enabled: boolean, showNotice = false) {
+  musicEnabled = enabled;
+  sfx.setMusicEnabled(enabled);
+  setIconButton(btnMusic, enabled ? '🎵' : '🔇', enabled ? 'Musik' : 'Senyap');
+  btnMusic.classList.toggle('btn-music-on', enabled);
+  if (showNotice) showToast(enabled ? 'Musik synth aktif! 🎵' : 'Musik dimatikan 🔇', 1.5);
+}
+
 function applyQuality(q: GraphicsQuality, showNotice = false) {
   currentQuality = q;
   post.setQuality(q);
+  rain.setQuality(q);
+  driveFeel.setQuality(q);
   if (world) world.setQuality(q);
   for (const v of vehicles) v.setBakedAO(true);
 
@@ -194,60 +234,126 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
   if (showNotice) showToast('Grafis: ' + QUALITY_LABELS[q], 1.8);
 }
 
-function applyTimeOfDay(night: boolean, showNotice = false) {
-  isNightMode = night;
-  if (world) world.setNightMode(night);
-  post.setNightMode(night);
-  driveFeel.setNightMode(night);
-  for (const v of vehicles) v.setNightMode(night);
+function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
+  timeMode = mode;
+  scene.environment = envMaps.getTexture(mode);
+  scene.environmentIntensity = mode === 'night' ? 0.55 : mode === 'golden' ? 0.95 : 0.85;
+  if (world) world.setTimeOfDay(mode);
+  post.setTimeOfDay(mode);
+  rain.setTimeOfDay(mode);
+  driveFeel.setTimeOfDay(mode);
+  for (const v of vehicles) v.setNightMode(mode === 'night');
 
-  if (night) {
-    skyDome.setNightMode(true);
-    atmosphereFog.setNightMode(true);
+  skyDome.setTimeOfDay(mode);
+  atmosphereFog.setTimeOfDay(mode);
+
+  btnTime.classList.remove('btn-time-golden', 'btn-time-day', 'btn-time-night');
+
+  if (mode === 'night') {
     scene.fog = new THREE.Fog(SKY.night.horizon, 65, 410);
     hemi.color.setHex(0x4b77be);
     hemi.groundColor.setHex(0x1b2436);
     hemi.intensity = 0.65;
     sun.color.setHex(0x9ec5ff);
     sun.intensity = 0.55;
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 260;
+    sun.shadow.camera.left = -65;
+    sun.shadow.camera.right = 65;
+    sun.shadow.camera.top = 65;
+    sun.shadow.camera.bottom = -65;
+    sun.shadow.camera.updateProjectionMatrix();
     renderer.toneMappingExposure = 0.96;
     playerFill.intensity = 12;
     nightSkyGroup.visible = true;
 
     setIconButton(btnTime, '🌙', 'Malam');
-    btnTime.classList.remove('btn-time-day');
     btnTime.classList.add('btn-time-night');
+  } else if (mode === 'golden') {
+    scene.fog = new THREE.Fog(SKY.golden.horizon, 95, 560);
+    hemi.color.setHex(0x9ec5f0);
+    hemi.groundColor.setHex(0x6b5642);
+    hemi.intensity = 0.82;
+    sun.color.setHex(0xffcf88);
+    sun.intensity = 2.15;
+    sun.shadow.camera.near = 5;
+    sun.shadow.camera.far = 280;
+    sun.shadow.camera.left = -76;
+    sun.shadow.camera.right = 76;
+    sun.shadow.camera.top = 76;
+    sun.shadow.camera.bottom = -76;
+    sun.shadow.camera.updateProjectionMatrix();
+    renderer.toneMappingExposure = 1.06;
+    playerFill.intensity = 0;
+    nightSkyGroup.visible = false;
+
+    setIconButton(btnTime, '🌇', 'Senja');
+    btnTime.classList.add('btn-time-golden');
   } else {
-    skyDome.setNightMode(false);
-    atmosphereFog.setNightMode(false);
     scene.fog = new THREE.Fog(SKY.day.horizon, 120, 640);
     hemi.color.setHex(0xcfe6ff);
     hemi.groundColor.setHex(0x5c6858);
     hemi.intensity = 1.0;
     sun.color.setHex(0xffe7c2);
-    sun.intensity = 1.5;
-    playerFill.intensity = 0;
+    sun.intensity = 1.55;
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 260;
+    sun.shadow.camera.left = -65;
+    sun.shadow.camera.right = 65;
+    sun.shadow.camera.top = 65;
+    sun.shadow.camera.bottom = -65;
+    sun.shadow.camera.updateProjectionMatrix();
     renderer.toneMappingExposure = 1.05;
+    playerFill.intensity = 0;
     nightSkyGroup.visible = false;
 
     setIconButton(btnTime, '☀️', 'Siang');
-    btnTime.classList.remove('btn-time-night');
     btnTime.classList.add('btn-time-day');
   }
 
   if (showNotice) {
-    showToast(night ? 'Mode Malam: Lampu Surabaya & jalan basah! 🌙' : 'Mode Siang: Surabaya cerah! ☀️', 2.0);
+    showToast(
+      mode === 'golden'
+        ? 'Mode Senja: Sinar keemasan & jalan basah! 🌇'
+        : mode === 'night'
+          ? 'Mode Malam: Neon Surabaya, hujan & jalan basah! 🌙'
+          : 'Mode Siang: Surabaya cerah! ☀️',
+      2.0
+    );
   }
+}
+
+function cycleTimeOfDay(showNotice = true) {
+  const next: TimeOfDay = timeMode === 'golden' ? 'day' : timeMode === 'day' ? 'night' : 'golden';
+  applyTimeOfDay(next, showNotice);
 }
 
 btnTime.addEventListener('click', () => {
   sfx.unlock();
-  applyTimeOfDay(!isNightMode, true);
+  cycleTimeOfDay(true);
+});
+
+btnRain.addEventListener('click', () => {
+  sfx.unlock();
+  applyRain(!rainActive, true);
+});
+
+btnSlowMo.addEventListener('click', () => {
+  sfx.unlock();
+  applyManualSlowMo(!manualSlowMo, true);
+});
+
+btnMusic.addEventListener('click', () => {
+  sfx.unlock();
+  applyMusic(!musicEnabled, true);
 });
 
 window.addEventListener('keydown', (e) => {
-  // Ignore auto-repeat: holding N must not flash between day and night
-  if (e.code === 'KeyN' && !e.repeat) applyTimeOfDay(!isNightMode, true);
+  // Ignore auto-repeat: holding keys must not strobe toggles
+  if (e.repeat) return;
+  if (e.code === 'KeyN') cycleTimeOfDay(true);
+  if (e.code === 'KeyU') applyRain(!rainActive, true);
+  if (e.code === 'KeyM') applyMusic(!musicEnabled, true);
 });
 
 btnQuality.addEventListener('click', () => {
@@ -369,6 +475,7 @@ const camForward = new THREE.Vector3();
 const camRight = new THREE.Vector3();
 let lastTime = performance.now();
 let elapsed = 0;
+let simElapsed = 0;
 
 function tick(now: number) {
   requestAnimationFrame(tick);
@@ -378,6 +485,7 @@ function tick(now: number) {
   frameCount++;
 
   if (!world) {
+    post.update(elapsed);
     post.render();
     return;
   }
@@ -413,12 +521,17 @@ function tick(now: number) {
     showToast(far ? 'Kamera: Jauh 🎥' : 'Kamera: Dekat 🎥', 1.4);
   }
 
+  if (input.slowMoPressed) {
+    applyManualSlowMo(!manualSlowMo, true);
+  }
+
   if (input.resetPressed) {
     followCam.setManualPose(null);
     if (activeVehicle) {
       activeVehicle.position.set(85.5, 0.04, 24);
       activeVehicle.heading = 0.06;
       activeVehicle.speed = 0;
+      activeVehicle.settle();
       activeVehicle.syncTransform();
       followCam.recenter(activeVehicle.heading);
     } else {
@@ -430,6 +543,29 @@ function tick(now: number) {
     showToast('Kembali ke Tugu Pahlawan 🏛️', 1.5);
   }
 
+  // Smooth Slow-Motion time dilation (manual toggle or dramatic auto-trigger on big drift)
+  if (autoSlowMoTimer > 0) autoSlowMoTimer = Math.max(0, autoSlowMoTimer - dt);
+  if (autoSlowMoCooldown > 0) autoSlowMoCooldown = Math.max(0, autoSlowMoCooldown - dt);
+  if (
+    started &&
+    activeVehicle &&
+    activeVehicle.driftAmount > 0.62 &&
+    Math.abs(activeVehicle.speed) > 13 &&
+    !reducedMotion.matches &&
+    autoSlowMoCooldown <= 0 &&
+    !manualSlowMo
+  ) {
+    autoSlowMoTimer = 1.45;
+    autoSlowMoCooldown = 7.5;
+    showToast('⏱️ SLOW MOTION DRIFT!', 1.5);
+  }
+
+  const targetScale = started && (manualSlowMo || autoSlowMoTimer > 0) ? 0.24 : 1.0;
+  timeScale += (targetScale - timeScale) * (1 - Math.exp(-8.5 * dt));
+  const simDt = dt * timeScale;
+  simElapsed += simDt;
+  const isSlowMo = timeScale < 0.55;
+
   if (started) {
     followCam.look(input.lookX, input.lookY);
     if (input.enterPressed) {
@@ -440,11 +576,84 @@ function tick(now: number) {
     if (activeVehicle) {
       const gasVal = input.gas ? 1 : Math.max(0, -input.joyY);
       const brakeVal = input.brake ? 1 : Math.max(0, input.joyY);
-      activeVehicle.update(dt, gasVal, brakeVal, input.joyX, world.resolveCircle);
+      activeVehicle.update(simDt, gasVal, brakeVal, input.joyX, world.resolveCircle, input.drift);
+
+      // Gentle bouncy collision with other parked player vehicles
+      for (const other of vehicles) {
+        if (other === activeVehicle) continue;
+        const dx = activeVehicle.position.x - other.position.x;
+        const dz = activeVehicle.position.z - other.position.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = 3.1;
+        if (dist > 0.001 && dist < minDist) {
+          const push = minDist - dist;
+          const safe = world.resolveCircle(
+            activeVehicle.position.x + (dx / dist) * push,
+            activeVehicle.position.z + (dz / dist) * push,
+            1.4
+          );
+          activeVehicle.position.x = safe.x;
+          activeVehicle.position.z = safe.z;
+          activeVehicle.speed *= 0.55;
+          activeVehicle.applyBumpImpulse(0.65, dx >= 0 ? 1 : -1);
+          activeVehicle.syncTransform();
+          sfx.propBump('bin', 0.65);
+        }
+      }
+
+      // Gentle bouncy collision with moving NPC traffic cars & taxis
+      for (const car of world.getTrafficCars()) {
+        const dx = activeVehicle.position.x - car.x;
+        const dz = activeVehicle.position.z - car.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = 1.65 + car.radius;
+        if (dist > 0.001 && dist < minDist) {
+          const push = minDist - dist;
+          const safe = world.resolveCircle(
+            activeVehicle.position.x + (dx / dist) * push,
+            activeVehicle.position.z + (dz / dist) * push,
+            1.4
+          );
+          activeVehicle.position.x = safe.x;
+          activeVehicle.position.z = safe.z;
+          activeVehicle.speed *= 0.5;
+          activeVehicle.applyBumpImpulse(0.75, dx >= 0 ? 1 : -1);
+          activeVehicle.syncTransform();
+          sfx.propBump('bin', 0.75);
+        }
+      }
+
+      // Rigid body street prop interaction (crates, cones, signs, bins, balls)
+      const vx = Math.sin(activeVehicle.heading) * activeVehicle.speed;
+      const vz = Math.cos(activeVehicle.heading) * activeVehicle.speed;
+      const propRadius = activeVehicle.kind === 'motorbike' ? 0.95 : 1.75;
+      const hit = world.physicsProps.interact(
+        activeVehicle.position.x,
+        activeVehicle.position.z,
+        vx,
+        vz,
+        propRadius,
+        true
+      );
+      if (hit.hitStrength > 0.04 && hit.hitKind) {
+        activeVehicle.applyBumpImpulse(Math.min(0.55, hit.hitStrength * 0.45), hit.hitSide);
+        sfx.propBump(hit.hitKind, hit.hitStrength);
+      }
+
       const kmh = Math.round(Math.abs(activeVehicle.speed) * 3.6);
       speedValue.textContent = String(kmh);
       if (input.hornPressed) sfx.horn(activeVehicle.kind === 'motorbike');
-      followCam.update(dt, activeVehicle.position, activeVehicle.heading, activeVehicle.kind, Math.abs(activeVehicle.speed) > 1);
+      // Real dt drives FollowCamera so it glides smoothly around slow-mo drifts
+      followCam.update(
+        dt,
+        activeVehicle.position,
+        activeVehicle.heading,
+        activeVehicle.kind,
+        Math.abs(activeVehicle.speed) > 1,
+        activeVehicle.driftAmount,
+        Math.sign(activeVehicle.driftAngle),
+        isSlowMo
+      );
     } else {
       // Camera-relative walking so pushing UP on joystick always moves forward into the screen
       camForward.set(Math.sin(followCam.walkYaw), 0, Math.cos(followCam.walkYaw));
@@ -453,8 +662,48 @@ function tick(now: number) {
       const worldMoveX = camRight.x * input.joyX + camForward.x * (-input.joyY);
       const worldMoveZ = camRight.z * input.joyX + camForward.z * (-input.joyY);
 
-      player.update(dt, worldMoveX, worldMoveZ, input.running, input.jumpPressed, world.resolveCircle, () => sfx.jump());
+      const prevPX = player.position.x;
+      const prevPZ = player.position.z;
+
+      // Combine building collision + parked vehicles so foot stride stops immediately against cars too
+      const resolveWalkCircle = (wx: number, wz: number, rad: number) => {
+        let p = world!.resolveCircle(wx, wz, rad);
+        for (const v of vehicles) {
+          const out = v.pushOut(p.x, p.z, rad);
+          if (out.x !== p.x || out.z !== p.z) {
+            p = world!.resolveCircle(out.x, out.z, rad);
+          }
+        }
+        return p;
+      };
+
+      player.update(
+        simDt,
+        worldMoveX,
+        worldMoveZ,
+        input.running,
+        input.jumpPressed,
+        resolveWalkCircle,
+        () => sfx.jump(),
+        (run) => sfx.footstep(run)
+      );
       keepPlayerOutOfVehicles();
+
+      // Kick bouncy balls & nudge crates/cones on foot
+      const pvx = simDt > 1e-4 ? (player.position.x - prevPX) / simDt : 0;
+      const pvz = simDt > 1e-4 ? (player.position.z - prevPZ) / simDt : 0;
+      const hit = world.physicsProps.interact(
+        player.position.x,
+        player.position.z,
+        pvx,
+        pvz,
+        player.radius,
+        false
+      );
+      if (hit.hitStrength > 0.04 && hit.hitKind) {
+        sfx.propBump(hit.hitKind, hit.hitStrength * 0.8);
+      }
+
       const nextNearest = findNearestVehicle();
       if (nextNearest !== nearestVehicle) {
         nearestVehicle = nextNearest;
@@ -464,7 +713,8 @@ function tick(now: number) {
       followCam.update(dt, player.position, player.heading, 'foot', walking);
     }
 
-    driveFeel.update(dt, activeVehicle);
+    const isWet = rainActive || timeMode !== 'day';
+    driveFeel.update(simDt, dt, activeVehicle, isWet, isSlowMo);
 
     const focusPos = activeVehicle ? activeVehicle.position : player.position;
     const focusHeading = activeVehicle ? activeVehicle.heading : player.heading;
@@ -486,13 +736,30 @@ function tick(now: number) {
       }
     }
 
-    world.update(dt, elapsed, focusPos.x, focusPos.z);
+    world.update(
+      simDt,
+      simElapsed,
+      focusPos.x,
+      focusPos.z,
+      activeVehicle ? activeVehicle.position : null,
+      activeVehicle ? activeVehicle.speed : 0
+    );
+    rain.update(simElapsed, timeScale, focusPos.x, focusPos.z);
+    sfx.updateAmbience(
+      rainActive,
+      activeVehicle ? activeVehicle.driftAmount : 0,
+      activeVehicle ? Math.abs(activeVehicle.speed) / activeVehicle.maxSpeed : 0,
+      timeScale,
+      activeVehicle !== null
+    );
 
-    // Keep sun shadow frustum centered on player (snapped to 4m grid to avoid shadow shimmer)
+    // Keep sun shadow frustum centered on player (snapped to 4m grid) & aligned to SUN_DIR
     const sx = Math.round(focusPos.x / 4) * 4;
     const sz = Math.round(focusPos.z / 4) * 4;
+    const sunDist = timeMode === 'night' ? 110 : 115;
+    const sd = SUN_DIR[timeMode];
     sun.target.position.set(sx, 0, sz);
-    sun.position.set(sx + (isNightMode ? -50 : 60), isNightMode ? 80 : 95, sz + (isNightMode ? -45 : 50));
+    sun.position.set(sx + sd.x * sunDist, sd.y * sunDist, sz + sd.z * sunDist);
 
     // Update minimap every 2 frames
     if (minimap && frameCount % 2 === 0) {
@@ -500,7 +767,9 @@ function tick(now: number) {
       minimapLabel.textContent = getDistrictLabel(focusPos.x, focusPos.z);
     }
   } else {
-    world.update(dt, elapsed, 45, 20);
+    world.update(dt, elapsed, 45, 20, null, 0);
+    rain.update(elapsed, 1.0, 45, 20);
+    sfx.updateAmbience(false, 0, 0, 1.0, false);
     // Gentle scenic orbit of Tugu Pahlawan on Start Screen
     const angle = elapsed * 0.14;
     camera.position.set(Math.cos(angle) * 68, 26, Math.sin(angle) * 68);
@@ -518,6 +787,7 @@ function tick(now: number) {
     playerFill.position.lerp(camera.position, 0.35);
     playerFill.position.y += 1.4;
   }
+  post.update(elapsed);
   post.render();
 }
 
@@ -529,16 +799,19 @@ async function init() {
   if (!resp.ok) throw new Error('Failed to load Surabaya map: ' + resp.status);
   const mapData = (await resp.json()) as SurabayaMapData;
 
-  world = buildSurabayaWorld(mapData);
+  const initialQ = detectInitialQuality();
+  world = buildSurabayaWorld(mapData, initialQ);
   scene.add(world.group);
   minimap = new SurabayaMinimap(minimapCanvas, mapData);
 
-  applyQuality(detectInitialQuality(), false);
-  applyTimeOfDay(false, false);
+  applyQuality(initialQ, false);
+  applyTimeOfDay('golden', false);
+  applyRain(true, false);
+  applyMusic(true, false);
   starCountEl.textContent = '0 / ' + world.stars.length;
   updateModeHUD();
   followCam.snap(player.position, player.heading, 'foot');
-  world.update(0.016, 0, player.position.x, player.position.z);
+  world.update(0.016, 0, player.position.x, player.position.z, null, 0);
 }
 
 init().catch((err) => {
@@ -561,11 +834,19 @@ requestAnimationFrame(tick);
     return {
       ready: world !== null,
       mode: activeVehicle ? activeVehicle.id : 'foot',
-      timeOfDay: isNightMode ? 'night' : 'day',
+      timeOfDay: timeMode,
       quality: currentQuality,
+      raining: rainActive,
+      slowMo: isSlowMoNow(),
+      timeScale: Number(timeScale.toFixed(2)),
+      musicEnabled,
+      driftAmount: Number((activeVehicle ? activeVehicle.driftAmount : 0).toFixed(2)),
       fps: measuredFps,
       fov: Number(camera.fov.toFixed(1)),
       chunks: world ? world.getChunkStats() : null,
+      crowdCount: world ? world.crowd.getActiveCount() : 0,
+      physicsProps: world ? world.physicsProps.getStats() : null,
+      playerStridePhase: Number(player.getStridePhase().toFixed(3)),
       district: getDistrictLabel(focus.x, focus.z),
       playerPos: [
         Number(player.position.x.toFixed(2)),
@@ -582,17 +863,26 @@ requestAnimationFrame(tick);
       })),
     };
   },
-  setTimeOfDay(mode: 'day' | 'night') {
-    applyTimeOfDay(mode === 'night', false);
+  setTimeOfDay(mode: TimeOfDay) {
+    applyTimeOfDay(mode, false);
   },
   setQuality(q: GraphicsQuality) {
     manualQualityLocked = true;
     applyQuality(q, false);
   },
+  setRain(active: boolean) {
+    applyRain(active, false);
+  },
+  setSlowMo(active: boolean) {
+    applyManualSlowMo(active, false);
+  },
+  setMusic(active: boolean) {
+    applyMusic(active, false);
+  },
   setCameraPose(pos: [number, number, number] | null, look?: [number, number, number]) {
     followCam.setManualPose(pos, look);
     if (pos && world) {
-      world.update(0.016, elapsed, pos[0], pos[2]);
+      world.update(0.016, simElapsed, pos[0], pos[2], null, 0);
     }
   },
   enterVehicleById(id: string) {
@@ -613,7 +903,7 @@ requestAnimationFrame(tick);
     player.position.set(x, 0.04, z);
     player.heading = heading;
     player.syncTransform();
-    if (world) world.update(0.016, elapsed, x, z);
+    if (world) world.update(0.016, simElapsed, x, z, null, 0);
     followCam.snap(player.position, player.heading, 'foot');
   },
   driveActiveVehicle(x: number, z: number, heading: number, speed = 8) {
@@ -623,7 +913,11 @@ requestAnimationFrame(tick);
     activeVehicle.heading = heading;
     activeVehicle.speed = speed;
     activeVehicle.syncTransform();
-    if (world) world.update(0.016, elapsed, x, z);
+    if (world) world.update(0.016, simElapsed, x, z, activeVehicle.position, activeVehicle.speed);
     followCam.snap(activeVehicle.position, activeVehicle.heading, activeVehicle.kind);
   },
 };
+
+function isSlowMoNow(): boolean {
+  return manualSlowMo || autoSlowMoTimer > 0 || timeScale < 0.55;
+}

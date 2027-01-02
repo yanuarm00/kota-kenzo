@@ -36,9 +36,16 @@ export class ArcadeVehicle {
   heading: number;
   speed = 0;
   steerAngle = 0;
+  driftAngle = 0;
+  driftAmount = 0;
+  isDrifting = false;
+  isBraking = false;
   private wheelMeshes: THREE.Object3D[] = [];
+  private wheelMounts: THREE.Object3D[] = [];
+  private frontWheelPivots: THREE.Group[] = [];
   private wheelRadius = 0.34;
   private wheelRestY: number[] = [];
+  private nightMode = false;
   // Suspension: springs for nose dive/squat and for the body bouncing on the road
   private pitch = 0;
   private pitchVel = 0;
@@ -96,44 +103,79 @@ export class ArcadeVehicle {
         ? createVehicleContactShadow(1.1, 2.2)
         : opts.kind === 'angkot'
           ? createVehicleContactShadow(2.4, 4.7)
-          : createVehicleContactShadow(2.3, 4.5);
+          : createVehicleContactShadow(2.3, 4.7);
     this.root.add(this.contactShadow);
     this.chassis.add(this.seatMount);
 
     if (opts.kind === 'car') this.buildRealisticRedCar();
     else if (opts.kind === 'motorbike') this.buildRealisticScooter();
     else this.buildRealisticAngkot();
-    this.wheelRestY = this.wheelMeshes.map((w) => w.position.y);
+    this.wheelRestY = this.wheelMounts.map((w) => w.position.y);
 
     this.syncTransform();
+  }
+
+  private addWheelAssembly(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    width: number,
+    isFront: boolean,
+    withCaliper = false
+  ) {
+    const mount = new THREE.Group();
+    mount.position.set(x, y, z);
+    const wheel = this.makeAlloyWheel(radius, width);
+    mount.add(wheel);
+
+    if (withCaliper) {
+      const caliperMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        roughness: 0.28,
+        metalness: 0.35,
+      });
+      const sideSign = x >= 0 ? 1 : -1;
+      const caliper = new THREE.Mesh(
+        new THREE.BoxGeometry(width * 0.48, radius * 0.36, radius * 0.24),
+        caliperMat
+      );
+      caliper.position.set(sideSign * width * 0.26, radius * 0.2, -radius * 0.34);
+      mount.add(caliper);
+    }
+
+    this.chassis.add(mount);
+    this.wheelMounts.push(mount);
+    this.wheelMeshes.push(wheel);
+    if (isFront) this.frontWheelPivots.push(mount);
   }
 
   private makeAlloyWheel(radius: number, width: number): THREE.Group {
     const wg = new THREE.Group();
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.88, metalness: 0.05 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd0d5dd, roughness: 0.24, metalness: 0.82 });
-    const hubMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.4, metalness: 0.6 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: 0.20, metalness: 0.88 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.38, metalness: 0.65 });
 
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 20), tireMat);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 22), tireMat);
     tire.rotation.z = Math.PI / 2;
     tire.castShadow = true;
     wg.add(tire);
 
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.64, radius * 0.64, width + 0.015, 16), rimMat);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.66, radius * 0.66, width + 0.015, 18), rimMat);
     rim.rotation.z = Math.PI / 2;
     wg.add(rim);
 
     // 5 alloy spokes
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(width + 0.025, radius * 0.56, radius * 0.14), hubMat);
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(width + 0.028, radius * 0.58, radius * 0.13), hubMat);
       spoke.rotation.x = a;
       wg.add(spoke);
     }
     return wg;
   }
 
-  private makeCarPaint(hex: number, roughness = 0.2, metalness = 0.45): THREE.MeshStandardMaterial {
+  private makeCarPaint(hex: number, roughness = 0.18, metalness = 0.52): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({ color: hex, roughness, metalness });
   }
 
@@ -146,200 +188,198 @@ export class ArcadeVehicle {
   }
 
   private buildRealisticRedCar() {
-    const paint = this.makeCarPaint(0xc81e25, 0.2, 0.48);
-    const darkTrim = new THREE.MeshStandardMaterial({ color: 0x1f242b, roughness: 0.68, metalness: 0.2 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xe2e7ee, roughness: 0.18, metalness: 0.88 });
-    const glass = this.makeTintedGlass();
+    const paint = this.makeCarPaint(0xd91622, 0.12, 0.62);
+    const darkCarbon = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.44, metalness: 0.36 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xe6ebf2, roughness: 0.12, metalness: 0.96 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x122233, roughness: 0.06, metalness: 0.80 });
 
-    // Sculpted lower body (up to beltline) so tinted greenhouse windows sit cleanly above
+    // Low-slung sculpted aerodynamic supercar body (profile in X=Z_forward, Y=up)
     const shape = new THREE.Shape();
-    shape.moveTo(-2.04, 0.28);
-    shape.lineTo(2.04, 0.28);
-    shape.lineTo(2.10, 0.62);
-    shape.lineTo(1.94, 0.84);
-    shape.lineTo(1.05, 0.94);  // hood
-    shape.lineTo(-1.82, 0.96); // beltline
-    shape.lineTo(-2.08, 0.88);
-    shape.lineTo(-2.10, 0.45);
+    shape.moveTo(-2.12, 0.24);
+    shape.lineTo(1.92, 0.24);
+    shape.lineTo(2.26, 0.36); // low wedge nose
+    shape.quadraticCurveTo(2.22, 0.62, 1.72, 0.72); // sculpted front nose curve
+    shape.quadraticCurveTo(1.22, 0.82, 0.86, 0.80); // sweeping hood
+    shape.lineTo(-0.98, 0.86); // waist beltline
+    shape.quadraticCurveTo(-1.55, 0.94, -2.14, 0.84); // muscular rear fender deck
+    shape.lineTo(-2.20, 0.44);
     shape.closePath();
 
     const bodyGeo = new THREE.ExtrudeGeometry(shape, {
-      depth: 1.68,
+      depth: 1.74,
       bevelEnabled: true,
-      bevelThickness: 0.09,
+      bevelThickness: 0.11,
       bevelSize: 0.07,
-      bevelSegments: 2,
+      bevelSegments: 3,
+      curveSegments: 14,
     });
-    bodyGeo.translate(0, 0, -0.84);
+    bodyGeo.translate(0, 0, -0.87);
     bodyGeo.rotateY(-Math.PI / 2);
     const body = new THREE.Mesh(bodyGeo, paint);
     body.castShadow = true;
     body.receiveShadow = true;
     this.chassis.add(body);
 
-    // Tinted glass greenhouse cabin (sloped front & rear)
+    // Subtle raised fender haunches over front & rear wheels
+    for (const sx of [-0.82, 0.82]) {
+      const rearHaunch = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.26, 1.38, 3, 0.11), paint);
+      rearHaunch.position.set(sx, 0.76, -1.16);
+      rearHaunch.castShadow = true;
+      this.chassis.add(rearHaunch);
+      const frontFender = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.20, 1.12, 3, 0.09), paint);
+      frontFender.position.set(sx * 0.99, 0.68, 1.24);
+      frontFender.castShadow = true;
+      this.chassis.add(frontFender);
+
+      // Side air intake scoop behind door
+      const intake = new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.28, 0.62, 1, 0.03), darkCarbon);
+      intake.position.set(sx * 1.11, 0.56, -0.46);
+      this.chassis.add(intake);
+
+      // Carbon side skirt
+      const skirt = new THREE.Mesh(new RoundedBoxGeometry(0.12, 0.09, 2.15, 1, 0.02), darkCarbon);
+      skirt.position.set(sx * 1.10, 0.23, 0.0);
+      this.chassis.add(skirt);
+    }
+
+    // Teardrop wraparound dark tinted glass canopy
     const gShape = new THREE.Shape();
-    gShape.moveTo(-1.58, 0.92);
-    gShape.lineTo(1.02, 0.92);
-    gShape.lineTo(0.56, 1.46);
-    gShape.lineTo(-0.98, 1.46);
-    gShape.closePath();
+    gShape.moveTo(-1.38, 0.80);
+    gShape.lineTo(0.92, 0.78);
+    gShape.quadraticCurveTo(0.45, 1.24, -0.05, 1.26);
+    gShape.quadraticCurveTo(-0.78, 1.24, -1.38, 0.80);
     const gGeo = new THREE.ExtrudeGeometry(gShape, {
-      depth: 1.46,
+      depth: 1.38,
       bevelEnabled: true,
-      bevelThickness: 0.05,
+      bevelThickness: 0.08,
       bevelSize: 0.04,
-      bevelSegments: 1,
+      bevelSegments: 2,
+      curveSegments: 14,
     });
-    gGeo.translate(0, 0, -0.73);
+    gGeo.translate(0, 0, -0.69);
     gGeo.rotateY(-Math.PI / 2);
     const cabin = new THREE.Mesh(gGeo, glass);
     cabin.castShadow = true;
     this.chassis.add(cabin);
 
-    // Painted roof panel & rear spoiler lip
-    const roofCap = new THREE.Mesh(new RoundedBoxGeometry(1.50, 0.09, 1.56, 2, 0.04), paint);
-    roofCap.position.set(0, 1.48, -0.22);
+    // Painted sleek roof spine cap
+    const roofCap = new THREE.Mesh(new RoundedBoxGeometry(1.18, 0.06, 0.96, 2, 0.03), paint);
+    roofCap.position.set(0, 1.25, -0.18);
     roofCap.castShadow = true;
     this.chassis.add(roofCap);
 
-    // Side C-pillars, A-pillars, B-pillars & door handles (model-procedural-3d-cars panel detailing)
-    for (const sx of [-0.75, 0.75]) {
-      const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.50, 0.14), darkTrim);
-      bPillar.position.set(sx, 1.20, -0.10);
-      this.chassis.add(bPillar);
-      const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.54, 0.24), paint);
-      cPillar.position.set(sx, 1.20, -1.16);
-      cPillar.rotation.x = 0.52;
-      this.chassis.add(cPillar);
-      const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.54, 0.10), paint);
-      aPillar.position.set(sx, 1.20, 0.78);
-      aPillar.rotation.x = -0.68;
-      this.chassis.add(aPillar);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.48), chrome);
-      rail.position.set(sx * 0.86, 1.54, -0.22);
-      this.chassis.add(rail);
-      for (const hz of [0.36, -0.52]) {
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.16), chrome);
-        handle.position.set(sx * 1.22, 0.82, hz);
-        this.chassis.add(handle);
-      }
+    // Slatted rear engine-bay louvers (4 angled dark blades)
+    for (let i = 0; i < 4; i++) {
+      const louver = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.03, 0.14), darkCarbon);
+      louver.position.set(0, 1.00 - i * 0.038, -1.04 - i * 0.19);
+      louver.rotation.x = 0.24;
+      this.chassis.add(louver);
     }
 
-    // Rear hatch spoiler + third brake light + shark-fin antenna
-    const spoiler = new THREE.Mesh(new RoundedBoxGeometry(1.48, 0.07, 0.24, 2, 0.02), paint);
-    spoiler.position.set(0, 1.48, -1.08);
-    spoiler.rotation.x = 0.12;
-    this.chassis.add(spoiler);
-    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 4), darkTrim);
-    fin.position.set(0, 1.58, -0.78);
-    fin.rotation.x = -0.45;
-    this.chassis.add(fin);
+    // Matte carbon front splitter & aero lip
+    const splitter = new THREE.Mesh(new RoundedBoxGeometry(1.94, 0.07, 0.42, 2, 0.02), darkCarbon);
+    splitter.position.set(0, 0.22, 2.18);
+    this.chassis.add(splitter);
+    const frontIntake = new THREE.Mesh(new RoundedBoxGeometry(1.38, 0.18, 0.12, 1, 0.02), darkCarbon);
+    frontIntake.position.set(0, 0.36, 2.26);
+    this.chassis.add(frontIntake);
 
-    // Sculpted wheel-arch flares around all 4 wheels + dark wheel wells
-    for (const [ax, az] of [[-0.88, 1.32], [0.88, 1.32], [-0.88, -1.30], [0.88, -1.30]]) {
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.055, 8, 16, Math.PI), darkTrim);
+    // Twin-pylon black GT rear spoiler wing
+    for (const px of [-0.48, 0.48]) {
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.18), darkCarbon);
+      pylon.position.set(px, 1.04, -1.92);
+      pylon.rotation.x = 0.18;
+      this.chassis.add(pylon);
+    }
+    const gtWing = new THREE.Mesh(new RoundedBoxGeometry(1.86, 0.06, 0.30, 2, 0.02), darkCarbon);
+    gtWing.position.set(0, 1.20, -2.02);
+    gtWing.rotation.x = 0.14;
+    gtWing.castShadow = true;
+    this.chassis.add(gtWing);
+    for (const wx of [-0.94, 0.94]) {
+      const endplate = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.18, 0.36), paint);
+      endplate.position.set(wx, 1.20, -2.02);
+      this.chassis.add(endplate);
+    }
+
+    // Sculpted dark wheel-arch flares around all 4 wheels
+    for (const [ax, az] of [[-0.90, 1.32], [0.90, 1.32], [-0.90, -1.30], [0.90, -1.30]]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.05, 8, 18, Math.PI), darkCarbon);
       arch.rotation.y = Math.PI / 2;
-      arch.position.set(ax, 0.36, az);
+      arch.position.set(ax, 0.34, az);
       this.chassis.add(arch);
     }
 
-    // Rear dark diffuser + twin chrome exhaust tips + recessed taillight housing bar
-    const diffuser = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.16, 0.12, 1, 0.03), darkTrim);
-    diffuser.position.set(0, 0.26, -2.14);
+    // Rear dark diffuser + twin chrome exhaust tips
+    const diffuser = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.20, 0.16, 1, 0.03), darkCarbon);
+    diffuser.position.set(0, 0.28, -2.20);
     this.chassis.add(diffuser);
-    for (const ex of [-0.52, 0.52]) {
-      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 10), chrome);
+    for (const ex of [-0.46, 0.46]) {
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.16, 12), chrome);
       exhaust.rotation.x = Math.PI / 2;
-      exhaust.position.set(ex, 0.26, -2.20);
+      exhaust.position.set(ex, 0.30, -2.28);
       this.chassis.add(exhaust);
     }
-    const tailHousing = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.19, 0.06), darkTrim);
-    tailHousing.position.set(0, 0.76, -2.14);
-    this.chassis.add(tailHousing);
 
-    // Lower bumpers & side skirts
-    const frontBumper = new THREE.Mesh(new RoundedBoxGeometry(1.86, 0.24, 0.26, 2, 0.06), darkTrim);
-    frontBumper.position.set(0, 0.34, 2.02);
-    this.chassis.add(frontBumper);
-    const rearBumper = new THREE.Mesh(new RoundedBoxGeometry(1.86, 0.24, 0.24, 2, 0.06), darkTrim);
-    rearBumper.position.set(0, 0.34, -2.02);
-    this.chassis.add(rearBumper);
-
-    // Front grille + chrome bar
-    const grille = new THREE.Mesh(new RoundedBoxGeometry(1.05, 0.24, 0.08, 1, 0.03), darkTrim);
-    grille.position.set(0, 0.60, 2.16);
-    this.chassis.add(grille);
-    const grilleBar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.04, 0.10), chrome);
-    grilleBar.position.set(0, 0.64, 2.18);
-    this.chassis.add(grilleBar);
-
-    // Side mirrors
+    // Side mirrors on sleek stalks
     for (const sx of [-0.96, 0.96]) {
-      const mirror = new THREE.Mesh(new RoundedBoxGeometry(0.20, 0.12, 0.14, 1, 0.04), paint);
-      mirror.position.set(sx, 1.02, 0.68);
+      const mirror = new THREE.Mesh(new RoundedBoxGeometry(0.20, 0.10, 0.15, 2, 0.04), paint);
+      mirror.position.set(sx, 0.88, 0.56);
       this.chassis.add(mirror);
     }
 
-    // LED Headlights & Taillights
+    // Sleek bright white LED DRL front light strips + full-width crimson LED taillight bar
     const headMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      emissive: new THREE.Color(0xfff1c8),
-      emissiveIntensity: 0.7,
-      roughness: 0.12,
+      emissive: new THREE.Color(0xeef6ff),
+      emissiveIntensity: 0.95,
+      roughness: 0.1,
     });
     const tailMat = new THREE.MeshStandardMaterial({
-      color: 0xff2b2b,
-      emissive: new THREE.Color(0xff1e1e),
-      emissiveIntensity: 0.65,
-      roughness: 0.18,
+      color: 0xff1e2d,
+      emissive: new THREE.Color(0xff1824),
+      emissiveIntensity: 0.85,
+      roughness: 0.14,
     });
     this.headlightMats.push(headMat);
     this.taillightMats.push(tailMat);
 
     for (const lx of [-0.66, 0.66]) {
-      const hl = new THREE.Mesh(new RoundedBoxGeometry(0.38, 0.14, 0.10, 1, 0.03), headMat);
-      hl.position.set(lx, 0.68, 2.16);
+      const hl = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.075, 0.10, 1, 0.02), headMat);
+      hl.position.set(lx, 0.57, 2.22);
+      hl.rotation.y = lx < 0 ? -0.18 : 0.18;
       this.chassis.add(hl);
-
-      const tl = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.13, 0.08, 1, 0.02), tailMat);
-      tl.position.set(lx, 0.76, -2.18);
-      this.chassis.add(tl);
-      const rev = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.09), chrome);
-      rev.position.set(lx * 0.68, 0.72, -2.18);
-      this.chassis.add(rev);
     }
+    const tailHousing = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.15, 0.06), darkCarbon);
+    tailHousing.position.set(0, 0.72, -2.21);
+    this.chassis.add(tailHousing);
+    const tailBar = new THREE.Mesh(new RoundedBoxGeometry(1.66, 0.07, 0.07, 1, 0.02), tailMat);
+    tailBar.position.set(0, 0.72, -2.24);
+    this.chassis.add(tailBar);
 
     // License plates
     const plateMat = createSignMaterial('L 1011 KZ', '#14171c', '#f3f4f6');
-    for (const pz of [2.19, -2.19]) {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.13, 0.03), plateMat);
-      plate.position.set(0, 0.42, pz);
-      this.chassis.add(plate);
-    }
+    const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.03), plateMat);
+    frontPlate.position.set(0, 0.34, 2.33);
+    this.chassis.add(frontPlate);
+    const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.03), plateMat);
+    rearPlate.position.set(0, 0.48, -2.26);
+    this.chassis.add(rearPlate);
 
-    this.headlightBeams = buildVehicleHeadlightBeams([{ x: -0.66, y: 0.64, z: 2.15 }, { x: 0.66, y: 0.64, z: 2.15 }], 11, 2.2);
+    this.headlightBeams = buildVehicleHeadlightBeams([{ x: -0.66, y: 0.56, z: 2.24 }, { x: 0.66, y: 0.56, z: 2.24 }], 12.5, 2.3);
     this.chassis.add(this.headlightBeams);
 
-    const wheelCoords: [number, number][] = [
-      [-0.86, 1.32],
-      [0.86, 1.32],
-      [-0.86, -1.30],
-      [0.86, -1.30],
-    ];
-    for (const [wx, wz] of wheelCoords) {
-      const w = this.makeAlloyWheel(0.34, 0.24);
-      w.position.set(wx, 0.34, wz);
-      this.chassis.add(w);
-      this.wheelMeshes.push(w);
-    }
+    this.addWheelAssembly(-0.88, 0.34, 1.32, 0.34, 0.25, true, true);
+    this.addWheelAssembly(0.88, 0.34, 1.32, 0.34, 0.25, true, true);
+    this.addWheelAssembly(-0.88, 0.34, -1.30, 0.34, 0.27, false, true);
+    this.addWheelAssembly(0.88, 0.34, -1.30, 0.34, 0.27, false, true);
   }
 
   private buildRealisticScooter() {
     const paint = this.makeCarPaint(0x1f6fb8, 0.22, 0.42);
     const whiteTrim = this.makeCarPaint(0xf1f3f5, 0.26, 0.2);
     const darkPlastic = new THREE.MeshStandardMaterial({ color: 0x20252d, roughness: 0.72, metalness: 0.15 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xe5e9f0, roughness: 0.18, metalness: 0.88 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xe5e9f0, roughness: 0.14, metalness: 0.95 });
 
     // Lower deck & rear side fairings
     const deck = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.14, 1.15, 2, 0.04), darkPlastic);
@@ -428,15 +468,8 @@ export class ArcadeVehicle {
     // Seat mount for Kenzo riding visibly
     this.seatMount.position.set(0, 0.50, -0.22);
 
-    const frontWheel = this.makeAlloyWheel(0.28, 0.14);
-    frontWheel.position.set(0, 0.28, 0.70);
-    this.chassis.add(frontWheel);
-    this.wheelMeshes.push(frontWheel);
-
-    const rearWheel = this.makeAlloyWheel(0.28, 0.16);
-    rearWheel.position.set(0, 0.28, -0.72);
-    this.chassis.add(rearWheel);
-    this.wheelMeshes.push(rearWheel);
+    this.addWheelAssembly(0, 0.28, 0.70, 0.28, 0.14, true, false);
+    this.addWheelAssembly(0, 0.28, -0.72, 0.28, 0.16, false, false);
   }
 
   private buildRealisticAngkot() {
@@ -536,18 +569,10 @@ export class ArcadeVehicle {
     this.headlightBeams = buildVehicleHeadlightBeams([{ x: -0.62, y: 0.72, z: 2.2 }, { x: 0.62, y: 0.72, z: 2.2 }], 11.5, 2.3);
     this.chassis.add(this.headlightBeams);
 
-    const wheelCoords: [number, number][] = [
-      [-0.84, 1.38],
-      [0.84, 1.38],
-      [-0.84, -1.36],
-      [0.84, -1.36],
-    ];
-    for (const [wx, wz] of wheelCoords) {
-      const w = this.makeAlloyWheel(0.34, 0.22);
-      w.position.set(wx, 0.34, wz);
-      this.chassis.add(w);
-      this.wheelMeshes.push(w);
-    }
+    this.addWheelAssembly(-0.84, 0.34, 1.38, 0.34, 0.22, true, false);
+    this.addWheelAssembly(0.84, 0.34, 1.38, 0.34, 0.22, true, false);
+    this.addWheelAssembly(-0.84, 0.34, -1.36, 0.34, 0.22, false, false);
+    this.addWheelAssembly(0.84, 0.34, -1.36, 0.34, 0.22, false, false);
   }
 
   update(
@@ -555,8 +580,11 @@ export class ArcadeVehicle {
     throttle: number,
     brakeReverse: number,
     steerInput: number,
-    resolveCircle: (x: number, z: number, radius: number) => { x: number; z: number }
+    resolveCircle: (x: number, z: number, radius: number) => { x: number; z: number },
+    driftHeld = false
   ) {
+    this.isBraking = brakeReverse > 0.05 && this.speed > 0.6;
+
     if (throttle > 0.05) {
       this.speed += this.accel * throttle * dt;
     } else if (brakeReverse > 0.05) {
@@ -574,9 +602,29 @@ export class ArcadeVehicle {
 
     this.speed = Math.max(this.maxReverse, Math.min(this.maxSpeed, this.speed));
 
+    // Kid-friendly forgiving arcade drift (no uncontrollable spinouts)
+    const driftEligible =
+      this.speed > 8.5 &&
+      Math.abs(steerInput) > 0.22 &&
+      (driftHeld || (this.kind === 'car' && this.speed > 16.0 && Math.abs(steerInput) > 0.72));
+
+    let driftTarget = 0;
+    if (driftEligible) {
+      const speedRamp = Math.min(1, (this.speed - 7.0) / 14.0);
+      driftTarget = -steerInput * (driftHeld ? 0.44 : 0.26) * speedRamp;
+      this.speed *= Math.exp(-0.55 * dt);
+    }
+
+    const driftLerp = driftEligible ? 7.5 : 5.5;
+    this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, driftTarget, Math.min(1, dt * driftLerp));
+    if (Math.abs(this.driftAngle) < 0.003 && !driftEligible) this.driftAngle = 0;
+    this.driftAmount = THREE.MathUtils.clamp(Math.abs(this.driftAngle) / 0.34, 0, 1);
+    this.isDrifting = this.driftAmount > 0.18;
+
     const speedFactor = Math.min(1, Math.abs(this.speed) / 3.5);
     const reverseSign = this.speed >= -0.05 ? 1 : -1;
-    const desiredSteer = -steerInput * this.turnRate * speedFactor * reverseSign;
+    const turnBoost = driftEligible ? 1.26 : 1.0;
+    const desiredSteer = -steerInput * this.turnRate * turnBoost * speedFactor * reverseSign;
     this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, desiredSteer, Math.min(1, dt * 10));
     this.heading += this.steerAngle * dt;
 
@@ -589,6 +637,7 @@ export class ArcadeVehicle {
     if (Math.hypot(resolved.x - nextX, resolved.z - nextZ) > 0.04) {
       this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.speed) / 15));
       this.speed *= 0.45;
+      this.driftAngle *= 0.4;
     }
     this.position.x = resolved.x;
     this.position.z = resolved.z;
@@ -596,12 +645,22 @@ export class ArcadeVehicle {
     const spin = (this.speed * dt) / this.wheelRadius;
     for (const w of this.wheelMeshes) w.rotation.x += spin;
 
+    // Front wheel steering & visible counter-steer into the drift
+    const normalWheelYaw = -steerInput * 0.42;
+    const counterYaw = -this.driftAngle * 0.80;
+    const wheelYaw = THREE.MathUtils.lerp(normalWheelYaw, counterYaw, this.driftAmount);
+    for (const p of this.frontWheelPivots) p.rotation.y = wheelYaw;
+
+    // Dynamic brake / drift taillight glow
+    const tailGlow = (this.nightMode ? 1.9 : 0.65) + (this.isBraking || this.isDrifting ? 1.35 : 0);
+    for (const m of this.taillightMats) m.emissiveIntensity = tailGlow;
+
     // A motorbike leans into the turn (more so at speed), a car body rolls out of it
     const pace = Math.min(1, Math.abs(this.speed) / this.maxSpeed);
     const leanTarget =
       this.kind === 'motorbike'
         ? steerInput * speedFactor * (0.2 + 0.3 * pace)
-        : -steerInput * speedFactor * (0.035 + 0.035 * pace);
+        : -steerInput * speedFactor * (0.035 + 0.04 * pace);
     this.chassis.rotation.z = THREE.MathUtils.lerp(this.chassis.rotation.z, leanTarget, Math.min(1, dt * 8));
     this.updateSuspension(dt, pace);
 
@@ -626,11 +685,11 @@ export class ArcadeVehicle {
     this.applySuspension();
   }
 
-  // Only the body moves; the wheels stay on the road
+  // Only the body moves; the wheel mounts stay planted on the road
   private applySuspension() {
     this.chassis.rotation.x = this.pitch;
     this.chassis.position.y = this.bounce;
-    this.wheelMeshes.forEach((w, i) => {
+    this.wheelMounts.forEach((w, i) => {
       w.position.y = this.wheelRestY[i] - this.bounce + w.position.z * this.pitch;
     });
   }
@@ -638,8 +697,14 @@ export class ArcadeVehicle {
   // Stand level again once parked
   settle() {
     this.pitch = this.pitchVel = this.bounce = this.bounceVel = this.impact = 0;
+    this.driftAngle = 0;
+    this.driftAmount = 0;
+    this.isDrifting = false;
+    this.isBraking = false;
     this.lastSpeed = this.speed;
     this.chassis.rotation.z = 0;
+    for (const p of this.frontWheelPivots) p.rotation.y = 0;
+    for (const m of this.taillightMats) m.emissiveIntensity = this.nightMode ? 1.9 : 0.65;
     this.applySuspension();
   }
 
@@ -650,20 +715,42 @@ export class ArcadeVehicle {
     return hit;
   }
 
-  rearWheelPoint(side: -1 | 1): { x: number; z: number } {
+  // Gentle suspension jolt when bumping props or vehicles
+  applyBumpImpulse(strength: number, rollSign = 1) {
+    const s = THREE.MathUtils.clamp(strength, 0.05, 1.0);
+    this.pitchVel -= s * 0.85;
+    this.bounceVel += s * 0.48;
+    this.chassis.rotation.z += rollSign * s * 0.09;
+    this.impact = Math.max(this.impact, s * 0.72);
+  }
+
+  private wheelPoint(side: -1 | 1, fwdRatio: number): { x: number; z: number } {
     const { halfW, halfL } = BODY_SIZE[this.kind];
     const across = this.kind === 'motorbike' ? 0 : side * halfW * 0.85;
-    const back = -halfL * 0.7;
-    const sin = Math.sin(this.heading);
-    const cos = Math.cos(this.heading);
-    return { x: this.position.x + across * cos + back * sin, z: this.position.z - across * sin + back * cos };
+    const along = halfL * fwdRatio;
+    const visHeading = this.heading + this.driftAngle;
+    const sin = Math.sin(visHeading);
+    const cos = Math.cos(visHeading);
+    return {
+      x: this.position.x + across * cos + along * sin,
+      z: this.position.z - across * sin + along * cos,
+    };
+  }
+
+  rearWheelPoint(side: -1 | 1): { x: number; z: number } {
+    return this.wheelPoint(side, -0.62);
+  }
+
+  frontWheelPoint(side: -1 | 1): { x: number; z: number } {
+    return this.wheelPoint(side, 0.63);
   }
 
   // Push a walking circle out of this vehicle's body (a rectangle turned by its heading)
   pushOut(x: number, z: number, radius: number): { x: number; z: number } {
     const { halfW, halfL } = BODY_SIZE[this.kind];
-    const sin = Math.sin(this.heading);
-    const cos = Math.cos(this.heading);
+    const visHeading = this.heading + this.driftAngle;
+    const sin = Math.sin(visHeading);
+    const cos = Math.cos(visHeading);
     const dx = x - this.position.x;
     const dz = z - this.position.z;
     let side = dx * cos - dz * sin;
@@ -721,14 +808,17 @@ export class ArcadeVehicle {
   }
 
   setNightMode(isNight: boolean) {
-    for (const m of this.headlightMats) m.emissiveIntensity = isNight ? 2.2 : 0.7;
-    for (const m of this.taillightMats) m.emissiveIntensity = isNight ? 1.9 : 0.65;
+    this.nightMode = isNight;
+    for (const m of this.headlightMats) m.emissiveIntensity = isNight ? 2.4 : 0.95;
+    for (const m of this.taillightMats) {
+      m.emissiveIntensity = (isNight ? 1.9 : 0.65) + (this.isBraking || this.isDrifting ? 1.35 : 0);
+    }
     for (const m of this.roofSignMats) m.emissiveIntensity = isNight ? 1.25 : 0.15;
     if (this.headlightBeams) this.headlightBeams.visible = isNight;
   }
 
   syncTransform() {
     this.root.position.copy(this.position);
-    this.root.rotation.set(0, this.heading, 0);
+    this.root.rotation.set(0, this.heading + this.driftAngle, 0);
   }
 }
