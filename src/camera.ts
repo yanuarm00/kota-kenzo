@@ -22,6 +22,10 @@ export class FollowCamera {
   private currentLook = new THREE.Vector3(74, 1.2, 28);
   private farMode = false;
   private manualOverride: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  private handheldTime = 0;
+  private driftCamOffset = 0;
+  private slowMoBlend = 0;
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private camera: THREE.PerspectiveCamera) {}
 
@@ -43,6 +47,8 @@ export class FollowCamera {
     this.yaw = heading;
     this.yawOffset = 0;
     this.pitchOffset = 0;
+    this.driftCamOffset = 0;
+    this.slowMoBlend = 0;
     this.lookIdle = Infinity;
   }
 
@@ -90,21 +96,39 @@ export class FollowCamera {
     if (this.manualOverride) return;
     this.recenter(heading);
     this.lastMode = mode;
-    const { desiredPos, desiredLook } = this.computeTargets(targetPos, heading, mode);
+    const { desiredPos, desiredLook } = this.computeTargets(targetPos, heading, mode, 0);
     this.currentPos.copy(desiredPos);
     this.currentLook.copy(desiredLook);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
 
-  update(dt: number, targetPos: THREE.Vector3, heading: number, mode: CameraMode, moving: boolean) {
+  update(
+    dt: number,
+    targetPos: THREE.Vector3,
+    heading: number,
+    mode: CameraMode,
+    moving: boolean,
+    driftAmount = 0,
+    driftSign = 0,
+    slowMo = false
+  ) {
     if (this.manualOverride) {
       this.camera.position.copy(this.manualOverride.pos);
       this.camera.lookAt(this.manualOverride.look);
       return;
     }
+    this.handheldTime += dt;
     this.driftBehind(dt, heading, mode, moving);
-    const { desiredPos, desiredLook } = this.computeTargets(targetPos, heading, mode);
+
+    const calm = this.reducedMotion.matches;
+    const targetDriftCam =
+      mode !== 'foot' && !calm ? driftSign * driftAmount * (slowMo ? 0.44 : 0.28) : 0;
+    const targetSlow = mode !== 'foot' && !calm && slowMo ? 1 : 0;
+    this.driftCamOffset += (targetDriftCam - this.driftCamOffset) * (1 - Math.exp(-5.0 * dt));
+    this.slowMoBlend += (targetSlow - this.slowMoBlend) * (1 - Math.exp(-4.5 * dt));
+
+    const { desiredPos, desiredLook } = this.computeTargets(targetPos, heading, mode, driftAmount);
     // Follow the finger tightly while looking around, glide otherwise
     const looking = this.lookIdle < 0.4;
     const smoothPos = 1 - Math.exp(-(looking ? 20 : 6.5) * dt);
@@ -112,10 +136,18 @@ export class FollowCamera {
     this.currentPos.lerp(desiredPos, smoothPos);
     this.currentLook.lerp(desiredLook, smoothLook);
     this.camera.position.copy(this.currentPos);
+
+    // Subtle handheld breathing / walk cadence micro-motion (+ A REAL CAMERA)
+    if (mode === 'foot' && !calm) {
+      const t = this.handheldTime;
+      const amp = moving ? 0.020 : 0.012;
+      this.camera.position.x += Math.sin(t * 2.1) * Math.cos(t * 0.9) * amp;
+      this.camera.position.y += Math.sin(t * (moving ? 5.2 : 1.7)) * amp * 0.85;
+    }
     this.camera.lookAt(this.currentLook);
   }
 
-  private computeTargets(targetPos: THREE.Vector3, heading: number, mode: CameraMode) {
+  private computeTargets(targetPos: THREE.Vector3, heading: number, mode: CameraMode, driftAmount: number) {
     const scale = this.farMode ? 1.45 : 1.0;
     let dist = 5.6 * scale;
     let height = 2.6 * scale;
@@ -135,7 +167,12 @@ export class FollowCamera {
       lookAhead = 3.2;
     }
 
-    const camYaw = mode === 'foot' ? this.yaw : heading + this.yawOffset;
+    if (mode !== 'foot') {
+      height *= 1 - 0.16 * driftAmount - 0.18 * this.slowMoBlend;
+      dist *= 1 - 0.10 * this.slowMoBlend;
+    }
+
+    const camYaw = mode === 'foot' ? this.yaw : heading + this.yawOffset + this.driftCamOffset;
     const focusY = targetPos.y + (mode === 'foot' ? 1.25 : 1.35);
 
     // Orbit around the target. Once the camera is down at ground level it stays there and

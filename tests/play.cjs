@@ -19,23 +19,26 @@ const SHOTS = path.join(__dirname, 'shots');
 const args = process.argv.slice(2);
 const wantShots = args.includes('--shots');
 
-// Each scenario gets { page, game, touch, drag, wait, check, shot } on a running game
+// Physics advances at most 0.05 s per frame, so a slow test browser covers less ground per second.
+// Wait for the outcome with `until` instead of assuming a duration.
+// Each scenario gets { page, game, touch, drag, wait, until, check, shot } on a running game
 const scenarios = {
   // Left side walks, right side turns the camera, both at once
-  async foot({ game, touch, drag, wait, check, shot }) {
+  async foot({ game, touch, drag, wait, until, check, shot }) {
     const pos = async () => (await game('getState')).playerPos;
-    const walkUp = async (ms) => {
+    const moved = (a, b) => Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const walkUp = async () => {
       const a = await pos();
       await touch('touchStart', [1, 200, 250]);
       await touch('touchMove', [1, 200, 200]);
-      await wait(ms);
+      await until(async () => moved(a, await pos()) > 2);
       await touch('touchEnd');
       const b = await pos();
       return [b[0] - a[0], b[2] - a[2]];
     };
     await game('teleportPlayer', 93, 40, 0);
     await wait(300);
-    let [dx, dz] = await walkUp(1200);
+    let [dx, dz] = await walkUp();
     check('joystick ke atas berjalan ke arah kamera', dz > 1.5 && Math.abs(dx) < 0.5, [dx, dz]);
 
     await game('teleportPlayer', 93, 40, 0);
@@ -43,7 +46,7 @@ const scenarios = {
     await drag(500, 250, 785, 250);
     await touch('touchEnd');
     await wait(300);
-    [dx, dz] = await walkUp(1000);
+    [dx, dz] = await walkUp();
     check('geser kanan 285 px memutar arah jalan 90 derajat', dx < -1.5 && Math.abs(dz) < 0.5, [dx, dz]);
     await shot('geser-kanan');
 
@@ -53,7 +56,7 @@ const scenarios = {
     await touch('touchStart', [1, 200, 250]);
     await touch('touchMove', [1, 200, 200]);
     await drag(700, 200, 500, 200, [[1, 200, 200]]);
-    await wait(600);
+    await until(async () => moved(a, await pos()) > 3);
     await touch('touchEnd');
     const b = await pos();
     check('dua jempol: jalan sambil memutar kamera', b[0] - a[0] > 1 && b[2] - a[2] > 1, [b[0] - a[0], b[2] - a[2]]);
@@ -65,35 +68,38 @@ const scenarios = {
     await game('teleportPlayer', car[0], car[2] - 5, 0);
     await wait(300);
     await page.keyboard.down('w');
-    let inside = 0;
-    let nearest = Infinity;
-    for (let i = 0; i < 25; i++) {
-      const p = (await game('getState')).playerPos;
-      const dx = Math.abs(p[0] - car[0]);
-      const dz = Math.abs(p[2] - car[2]);
-      if (dx < 0.9 && dz < 1.9) inside++;
-      nearest = Math.min(nearest, Math.hypot(dx, dz));
-      await wait(100);
-    }
+    // Count frames, not seconds: 60 frames are enough to walk right through an unguarded car
+    const path = await page.evaluate(async () => {
+      const out = [];
+      for (let i = 0; i < 60; i++) {
+        await new Promise(requestAnimationFrame);
+        out.push(window.__KOTA_KENZO__.getState().playerPos);
+      }
+      return out;
+    });
+    const gaps = path.map((p) => [Math.abs(p[0] - car[0]), Math.abs(p[2] - car[2])]);
+    const inside = gaps.filter(([dx, dz]) => dx < 0.9 && dz < 1.9).length;
+    const nearest = Math.min(...gaps.map(([dx, dz]) => Math.hypot(dx, dz)));
     await page.keyboard.up('w');
     check('Kenzo sampai di mobil', nearest < 3.2, nearest);
-    check('Kenzo tidak menembus mobil', inside === 0, `${inside} dari 25 sampel di dalam`);
+    check('Kenzo tidak menembus mobil', inside === 0, `${inside} dari ${path.length} frame di dalam`);
   },
 
   // GAS keeps working while the other thumb turns the camera; FOV widens and recovers
-  async car({ page, game, touch, drag, wait, check, shot }) {
+  async car({ page, game, touch, drag, wait, until, check, shot }) {
     const car = async () => (await game('getState')).vehicles.find((v) => v.id === 'mobil-merah');
     await game('enterVehicleById', 'mobil-merah');
-    await game('driveActiveVehicle', 84, 20, 0, 0);
+    // Start past the parked vehicles, on a clear stretch
+    await game('driveActiveVehicle', 84, 68, 0, 0);
     await wait(400);
     const idle = (await game('getState')).fov;
     const box = await page.locator('#btn-gas').boundingBox();
     const gas = [3, box.x + box.width / 2, box.y + box.height / 2];
     await touch('touchStart', gas);
-    await wait(500);
+    await until(async () => (await car()).speed > 1);
     const before = (await car()).speed;
     await drag(500, 200, 560, 200, [gas]);
-    await wait(2000);
+    await until(async () => (await car()).speed > 20 && (await game('getState')).fov > idle + 5);
     const after = (await car()).speed;
     check('GAS tetap jalan saat kamera digeser', after > before && after > 15, [before, after]);
     const fast = (await game('getState')).fov;
@@ -101,47 +107,48 @@ const scenarios = {
     await shot('ngebut');
     await touch('touchEnd');
     await game('exitCurrentVehicle');
-    await wait(1800);
+    await until(async () => Math.abs((await game('getState')).fov - idle) < 0.5);
     const end = (await game('getState')).fov;
     check('FOV kembali setelah turun', Math.abs(end - idle) < 0.5, [idle, end]);
   },
 
-  // The ground plane used to flicker through the asphalt while moving
+  // The ground plane used to flicker through the asphalt while the view moved along the road
   async road({ page, game, wait, check, shot }) {
     await page.setViewportSize({ width: 320, height: 200 });
-    await page.addStyleTag({ content: '#top-hud,#touch-ui,#minimap-wrap,#toast{display:none!important}' });
-    await game('enterVehicleById', 'mobil-merah');
-    await game('driveActiveVehicle', 86, 20, 0, 0);
-    await wait(400);
-    // Read the road beside the car right after the game has drawn each frame
-    await page.evaluate(() => {
+    await game('setTimeOfDay', 'day');
+    await game('setRain', false);
+    await game('teleportPlayer', 70, 75, 0);
+    await wait(1500);
+    const frames = await page.evaluate(async () => {
       const canvas = document.querySelector('canvas');
       const gl = canvas.getContext('webgl2');
       const px = new Uint8Array(4 * 40 * 20);
-      window.__roadRed = [];
-      const loop = () => {
-        requestAnimationFrame(loop);
+      const out = [];
+      for (let i = 0; i < 120; i++) {
+        const z = 20 + i * 0.93;
+        const x = 84 + Math.sin(i * 1.7) * 1.5;
+        window.__KOTA_KENZO__.setCameraPose([x, 3.8, z - 8], [84, 1.3, z + 4]);
+        await new Promise(requestAnimationFrame);
+        // Same frame, right after the game has drawn: the road just right of the centre line
         const k = canvas.width / 320;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.readPixels((205 * k) | 0, (15 * k) | 0, 40, 20, gl.RGBA, gl.UNSIGNED_BYTE, px);
-        let sum = 0;
-        for (let i = 0; i < px.length; i += 4) sum += px[i];
-        const car = window.__KOTA_KENZO__.getState().vehicles.find((v) => v.id === 'mobil-merah');
-        if (car.pos[2] < 150) window.__roadRed.push(Math.round(sum / 800));
-      };
-      requestAnimationFrame(loop);
+        const red = [];
+        for (let i = 0; i < px.length; i += 4) red.push(px[i]);
+        red.sort((a, b) => a - b);
+        out.push({ mid: red[400], spread: red[720] - red[80] });
+      }
+      return out;
     });
-    await page.keyboard.down('w');
-    await wait(7000);
-    await page.keyboard.up('w');
-    const red = await page.evaluate(() => window.__roadRed);
-    const pale = red.filter((r) => r > 130).length;
-    check('cukup frame terukur', red.length >= 30 && Math.max(...red) > 20, red.length);
-    check('aspal tidak berkedip krem', pale === 0, `${pale} dari ${red.length} frame`);
     await shot('aspal');
+    // Bare ground is pale and perfectly even; cars and lane markings are not
+    const bare = frames.filter((f) => f.mid > 130 && f.spread < 12).length;
+    const mids = frames.map((f) => f.mid).sort((a, b) => a - b);
+    check('aspal terlihat gelap', mids[mids.length >> 1] > 20 && mids[mids.length >> 1] < 120, mids[mids.length >> 1]);
+    check('aspal tidak tertutup tanah', bare === 0, `${bare} dari ${frames.length} frame`);
   },
 
-  // Buttons fit and win over the touch zones; N toggles night once
+  // Buttons fit and win over the touch zones; N steps to the next time of day
   async hud({ page, game, wait, check, shot }) {
     for (const [width, height] of [[1280, 800], [740, 360], [640, 360]]) {
       await page.setViewportSize({ width, height });
@@ -166,10 +173,13 @@ const scenarios = {
       check(`zona sentuh dan tombol di ${width}x${height}`, ok, r);
       await shot(`hud-${width}`);
     }
-    await page.keyboard.press('n');
-    await wait(300);
-    const time = (await game('getState')).timeOfDay;
-    check('tombol N mengganti ke malam', time === 'night', time);
+    const times = [];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('n');
+      await wait(300);
+      times.push((await game('getState')).timeOfDay);
+    }
+    check('tombol N berputar lewat senja, siang, malam', new Set(times).size === 3, times);
   },
 };
 
@@ -194,6 +204,10 @@ async function run(name, url) {
     await page.waitForFunction(() => window.__KOTA_KENZO__?.isReady(), null, { timeout: 45000 });
     const game = (fn, ...a) => page.evaluate(([f, x]) => window.__KOTA_KENZO__[f](...x), [fn, a]);
     const wait = (ms) => page.waitForTimeout(ms);
+    const until = async (done, ms = 20000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !(await done())) await wait(50);
+    };
     const cdp = await context.newCDPSession(page);
     const touch = (type, ...points) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
@@ -210,7 +224,7 @@ async function run(name, url) {
     };
     await game('startGame');
     await game('setQuality', 'low');
-    await scenarios[name]({ page, game, touch, drag, wait, check, shot });
+    await scenarios[name]({ page, game, touch, drag, wait, until, check, shot });
     check('tanpa error di konsol', errors.length === 0, errors.slice(0, 3).join(' | ') || 'bersih');
   } catch (e) {
     check('skenario selesai', false, String(e).split('\n')[0]);

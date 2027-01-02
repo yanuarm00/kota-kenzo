@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { TimeOfDay } from "./atmosphere";
 
 function optimizeGroupByMaterial(root: THREE.Group) {
   root.updateMatrixWorld(true);
@@ -44,7 +45,9 @@ function optimizeGroupByMaterial(root: THREE.Group) {
 
 export interface LandmarksController {
   group: THREE.Group;
+  setTimeOfDay(mode: TimeOfDay): void;
   setNight(isNight: boolean): void;
+  update(elapsed: number): void;
 }
 
 function makeSignTexture(title: string, subtitle: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
@@ -576,32 +579,232 @@ function buildHotelMajapahit(
   return root;
 }
 
-export function createSurabayaLandmarks(tileRoofMat: THREE.MeshStandardMaterial): LandmarksController {
+function buildHalteSurabaya(
+  title: string,
+  subtitle: string,
+  x: number,
+  z: number,
+  rotY: number,
+  nightTracker: {
+    emissiveMats: THREE.MeshStandardMaterial[];
+    glowMats: THREE.MeshStandardMaterial[];
+    neonMats: THREE.MeshStandardMaterial[];
+    flickerMats: THREE.MeshStandardMaterial[];
+    lights: THREE.PointLight[];
+  },
+  guidingBlockMat: THREE.MeshStandardMaterial
+): THREE.Group {
+  const root = new THREE.Group();
+  root.position.set(x, 0.04, z);
+  root.rotation.y = rotY;
+
+  const steelGreen = new THREE.MeshStandardMaterial({ color: 0x254038, roughness: 0.42, metalness: 0.72 });
+  const boltMat = new THREE.MeshStandardMaterial({ color: 0x5c646c, roughness: 0.32, metalness: 0.88 });
+  const pipeRed = new THREE.MeshStandardMaterial({ color: 0x8f2d24, roughness: 0.46, metalness: 0.58 });
+  const pipeIron = new THREE.MeshStandardMaterial({ color: 0x2e343b, roughness: 0.48, metalness: 0.76 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0xa6a196, roughness: 0.90, metalness: 0.02 });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x3b4846, roughness: 0.52, metalness: 0.62 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x1b303e,
+    roughness: 0.10,
+    metalness: 0.68,
+    transparent: true,
+    opacity: 0.55,
+  });
+
+  // Concrete platform slab + safety yellow tactile edge facing the road (+Z local)
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.14, 2.5), concrete);
+  plat.position.set(0, 0.07, 0);
+  plat.receiveShadow = true;
+  root.add(plat);
+
+  const tactile = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.04, 0.42), guidingBlockMat);
+  tactile.position.set(0, 0.145, 1.02);
+  tactile.receiveShadow = true;
+  root.add(tactile);
+
+  // 4 riveted green steel I-beam columns with bolted base flanges (+ NUTS & BOLTS, + REAL METAL)
+  for (const px of [-3.3, -1.1, 1.1, 3.3]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.1, 0.18), steelGreen);
+    col.position.set(px, 1.68, -0.78);
+    col.castShadow = true;
+    root.add(col);
+    const flange = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.36), steelGreen);
+    flange.position.set(px, 0.17, -0.78);
+    root.add(flange);
+    for (const bx of [-0.12, 0.12]) {
+      for (const bz of [-0.12, 0.12]) {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.04, 6), boltMat);
+        bolt.position.set(px + bx, 0.21, -0.78 + bz);
+        root.add(bolt);
+      }
+    }
+    // Roof bracket gusset with rivet dots
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 2.35), steelGreen);
+    arm.position.set(px, 3.16, 0.22);
+    arm.castShadow = true;
+    root.add(arm);
+  }
+
+  // Back tinted windscreen panel
+  const backGlass = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.95, 0.06), glassMat);
+  backGlass.position.set(0, 1.38, -0.78);
+  root.add(backGlass);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.10, 0.12), steelGreen);
+  rail.position.set(0, 2.40, -0.78);
+  root.add(rail);
+
+  // Corrugated steel canopy roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.16, 2.95), canopyMat);
+  roof.position.set(0, 3.30, 0.25);
+  roof.rotation.x = 0.05;
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  root.add(roof);
+
+  // Exposed overhead red & dark-iron conduit pipes underneath canopy (+ PIPES & CABLES)
+  const rPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 7.6, 8), pipeRed);
+  rPipe.rotation.z = Math.PI / 2;
+  rPipe.position.set(0, 3.04, -0.45);
+  root.add(rPipe);
+
+  const iPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 7.6, 8), pipeIron);
+  iPipe.rotation.z = Math.PI / 2;
+  iPipe.position.set(0, 3.02, 0.65);
+  root.add(iPipe);
+
+  // Vertical conduit down the left pillar
+  const vPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 2.9, 8), pipeIron);
+  vPipe.position.set(-3.46, 1.62, -0.78);
+  root.add(vPipe);
+  const jBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, 0.16), steelGreen);
+  jBox.position.set(-3.46, 1.35, -0.66);
+  root.add(jBox);
+
+  // 3 suspended fluorescent light housings: 2 cool white + 1 older warm amber (+ NEON LIGHTS, + BAD LIGHTS)
+  const coolTubeMat = new THREE.MeshStandardMaterial({
+    color: 0xeef8ff,
+    emissive: new THREE.Color(0xdcf3ff),
+    emissiveIntensity: 0.4,
+    roughness: 0.15,
+  });
+  const agingTubeMat = new THREE.MeshStandardMaterial({
+    color: 0xffe4b5,
+    emissive: new THREE.Color(0xffc96b),
+    emissiveIntensity: 0.4,
+    roughness: 0.2,
+  });
+  nightTracker.neonMats.push(coolTubeMat);
+  nightTracker.flickerMats.push(agingTubeMat);
+
+  [-2.2, 0, 2.2].forEach((tx, idx) => {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 0.26), pipeIron);
+    housing.position.set(tx, 3.04, 0.12);
+    root.add(housing);
+    const tube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.038, 1.28, 8),
+      idx === 2 ? agingTubeMat : coolTubeMat
+    );
+    tube.rotation.z = Math.PI / 2;
+    tube.position.set(tx, 2.98, 0.12);
+    root.add(tube);
+  });
+
+  // Hanging dark metal destination sign
+  const signTex = makeSignTexture(title, subtitle, "#171d24", "#ffffff", "#f2c938");
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    emissiveMap: signTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
+  });
+  nightTracker.glowMats.push(signMat);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.68, 0.08), signMat);
+  sign.position.set(0, 2.72, 1.18);
+  root.add(sign);
+
+  // Transit bench inside shelter
+  const bench = createParkBench();
+  bench.position.set(-0.2, 0.14, -0.25);
+  root.add(bench);
+
+  // Warm soft glow light under shelter
+  const shelterLight = new THREE.PointLight(0xffe9c2, 0, 14, 1.8);
+  shelterLight.position.set(0, 2.7, 0.4);
+  root.add(shelterLight);
+  nightTracker.lights.push(shelterLight);
+
+  return root;
+}
+
+export function createSurabayaLandmarks(
+  tileRoofMat: THREE.MeshStandardMaterial,
+  guidingBlockMat?: THREE.MeshStandardMaterial
+): LandmarksController {
   const group = new THREE.Group();
   const nightTracker = {
     emissiveMats: [] as THREE.MeshStandardMaterial[],
     glowMats: [] as THREE.MeshStandardMaterial[],
+    neonMats: [] as THREE.MeshStandardMaterial[],
+    flickerMats: [] as THREE.MeshStandardMaterial[],
     lights: [] as THREE.PointLight[],
   };
 
   group.add(buildTuguPahlawanAndPlaza(nightTracker, tileRoofMat));
   group.add(buildGedungSiola(nightTracker));
   group.add(buildHotelMajapahit(nightTracker, tileRoofMat));
+
+  const tactileMat = guidingBlockMat ?? new THREE.MeshStandardMaterial({ color: 0xe6b822, roughness: 0.72 });
+  // Verified clear OSM sidewalk coordinates facing east onto Jl. Pahlawan & Jl. Tunjungan
+  group.add(buildHalteSurabaya("HALTE PAHLAWAN", "JL. PAHLAWAN · SURABAYA", 71.8, 48.0, Math.PI / 2, nightTracker, tactileMat));
+  group.add(buildHalteSurabaya("HALTE SIOLA", "JL. TUNJUNGAN · SURABAYA", -100.0, 1110.0, Math.PI / 2, nightTracker, tactileMat));
+
   optimizeGroupByMaterial(group);
+
+  let mode: TimeOfDay = "golden";
+
+  const setTimeOfDay = (nextMode: TimeOfDay) => {
+    mode = nextMode;
+    const isNight = mode === "night";
+    const isGolden = mode === "golden";
+    for (const m of nightTracker.emissiveMats) {
+      m.emissive.setHex(isNight ? 0xffcf82 : isGolden ? 0xffcf82 : 0x000000);
+      m.emissiveIntensity = isNight ? 1.15 : isGolden ? 0.32 : 0;
+    }
+    for (const m of nightTracker.glowMats) {
+      m.emissive.setHex(isNight ? 0xffe4a8 : isGolden ? 0xffdfa0 : 0x000000);
+      m.emissiveIntensity = isNight ? 1.25 : isGolden ? 0.55 : 0.12;
+    }
+    for (const m of nightTracker.neonMats) {
+      m.emissiveIntensity = isNight ? 2.1 : isGolden ? 1.35 : 0.18;
+    }
+    for (const m of nightTracker.flickerMats) {
+      m.emissiveIntensity = isNight ? 1.65 : isGolden ? 1.15 : 0.15;
+    }
+    for (const l of nightTracker.lights) {
+      l.intensity = isNight ? 26 : isGolden ? 7 : 0;
+    }
+  };
+
+  setTimeOfDay("golden");
 
   return {
     group,
+    setTimeOfDay,
     setNight(isNight: boolean) {
-      for (const m of nightTracker.emissiveMats) {
-        m.emissive.setHex(isNight ? 0xffcf82 : 0x000000);
-        m.emissiveIntensity = isNight ? 1.15 : 0;
-      }
-      for (const m of nightTracker.glowMats) {
-        m.emissive.setHex(isNight ? 0xffe4a8 : 0x000000);
-        m.emissiveIntensity = isNight ? 1.25 : 0.12;
-      }
-      for (const l of nightTracker.lights) {
-        l.intensity = isNight ? 28 : 0;
+      setTimeOfDay(isNight ? "night" : "day");
+    },
+    update(elapsed: number) {
+      if (mode === "day") return;
+      // Gentle, kid-safe aging fluorescent hum (0.78..1.08, no harsh strobing)
+      const hum =
+        0.93 +
+        0.09 * Math.sin(elapsed * 5.2) +
+        0.06 * Math.sin(elapsed * 13.7 + 1.3) * Math.sin(elapsed * 2.1);
+      const base = mode === "night" ? 1.65 : 1.15;
+      for (const m of nightTracker.flickerMats) {
+        m.emissiveIntensity = base * hum;
       }
     },
   };
