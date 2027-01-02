@@ -6,6 +6,8 @@ import { ArcadeVehicle } from './vehicles';
 import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { DriveFeel } from './driveFeel';
+import { createSnowSystem, installSnowCover, keepSnowOff } from './snow';
+import { Xray, XRAY_STAGES } from './xray';
 import { SurabayaMinimap } from './minimap';
 import { sfx } from './audio';
 import { createPostProcessing, type GraphicsQuality } from './postprocessing';
@@ -25,6 +27,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
+installSnowCover();
 const scene = new THREE.Scene();
 const envMaps = createProceduralEnvironment(renderer);
 const skyDome = createSkyDome();
@@ -32,6 +35,8 @@ skyDome.mesh.scale.setScalar(4.0); // radius 800m for 1.5x2km city
 scene.add(skyDome.mesh);
 const rain = createRainSystem();
 scene.add(rain.mesh);
+const snow = createSnowSystem();
+scene.add(snow.mesh);
 const atmosphereFog = installAtmosphereFog(scene);
 scene.fog = new THREE.Fog(SKY.golden.horizon, 95, 560);
 
@@ -121,7 +126,20 @@ const vehicles: ArcadeVehicle[] = [
     heading: 0.06,
   }),
 ];
-for (const v of vehicles) scene.add(v.root);
+for (const v of vehicles) {
+  scene.add(v.root);
+  keepSnowOff(v.root);
+}
+keepSnowOff(player.root);
+
+const xray = new Xray({
+  scene,
+  sky: skyDome.mesh,
+  sun,
+  hemi,
+  setRawImage: post.setRawImage,
+  restoreLook: () => applyLook(timeMode),
+});
 
 // Controls & HUD elements
 const controls = new GameControls(() => sfx.unlock());
@@ -135,6 +153,8 @@ const startOverlay = document.getElementById('start-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnTime = document.getElementById('btn-time') as HTMLButtonElement;
 const btnRain = document.getElementById('btn-rain') as HTMLButtonElement;
+const btnXray = document.getElementById('btn-xray') as HTMLButtonElement;
+const xrayLabel = document.getElementById('xray-label')!;
 const btnSlowMo = document.getElementById('btn-slowmo') as HTMLButtonElement;
 const btnMusic = document.getElementById('btn-music') as HTMLButtonElement;
 const btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
@@ -149,7 +169,9 @@ let nearestVehicle: ArcadeVehicle | null = null;
 let starsCollected = 0;
 let toastTimer = 0;
 let timeMode: TimeOfDay = 'golden';
-let rainActive = true;
+type Weather = 'rain' | 'snow' | 'clear';
+let weather: Weather = 'rain';
+let fogMode: TimeOfDay | null = null;
 let manualSlowMo = false;
 let autoSlowMoTimer = 0;
 let autoSlowMoCooldown = 0;
@@ -190,13 +212,40 @@ function setIconButton(btn: HTMLButtonElement, icon: string, label: string) {
   btn.querySelector('.icon-btn-label')!.textContent = label;
 }
 
-function applyRain(active: boolean, showNotice = false) {
-  rainActive = active;
-  rain.setRain(active);
-  if (world) world.setRain(active);
-  setIconButton(btnRain, active ? '🌧️' : '☁️', active ? 'Hujan' : 'Cerah');
-  btnRain.classList.toggle('btn-rain-on', active);
-  if (showNotice) showToast(active ? 'Hujan & riak genangan aktif! 🌧️' : 'Cuaca cerah! ☀️', 1.8);
+const WEATHER: Record<Weather, { icon: string; label: string; notice: string; grip: number }> = {
+  rain: { icon: '🌧️', label: 'Hujan', notice: 'Hujan! Jalan agak licin 🌧️', grip: 0.9 },
+  snow: { icon: '❄️', label: 'Salju', notice: 'Salju ajaib di Surabaya! Jalan licin ❄️', grip: 0.72 },
+  clear: { icon: '☁️', label: 'Cerah', notice: 'Cuaca cerah! ☀️', grip: 1 },
+};
+
+function applyWeather(next: Weather, showNotice = false) {
+  weather = next;
+  rain.setRain(next === 'rain');
+  snow.setActive(next === 'snow');
+  if (world) {
+    world.setRain(next === 'rain');
+    world.setSnow(next === 'snow');
+  }
+  const w = WEATHER[next];
+  for (const v of vehicles) v.setGrip(w.grip);
+  setIconButton(btnRain, w.icon, w.label);
+  btnRain.classList.toggle('btn-rain-on', next !== 'clear');
+  applyTimeOfDay(timeMode, false);
+  if (showNotice) showToast(w.notice, 1.8);
+}
+
+function cycleWeather() {
+  applyWeather(weather === 'rain' ? 'snow' : weather === 'snow' ? 'clear' : 'rain', true);
+}
+
+function showXray(stage: number) {
+  xray.set(stage);
+  const { title, note } = XRAY_STAGES[stage];
+  btnXray.classList.toggle('btn-xray-on', stage > 0);
+  xrayLabel.classList.toggle('hidden', stage === 0);
+  xrayLabel.querySelector('b')!.textContent = `${stage}/${XRAY_STAGES.length - 1} ${title}`;
+  xrayLabel.querySelector('span')!.textContent =
+    stage === XRAY_STAGES.length - 1 && !activeVehicle ? 'Naik kendaraan dulu untuk melihatnya' : note;
 }
 
 function applyManualSlowMo(active: boolean, showNotice = false) {
@@ -218,6 +267,7 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
   currentQuality = q;
   post.setQuality(q);
   rain.setQuality(q);
+  snow.setQuality(q);
   driveFeel.setQuality(q);
   if (world) world.setQuality(q);
   for (const v of vehicles) v.setBakedAO(true);
@@ -235,6 +285,11 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
 }
 
 function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
+  applyLook(mode, showNotice);
+  if (xray.stage > 0) xray.apply();
+}
+
+function applyLook(mode: TimeOfDay, showNotice = false) {
   timeMode = mode;
   scene.environment = envMaps.getTexture(mode);
   scene.environmentIntensity = mode === 'night' ? 0.55 : mode === 'golden' ? 0.95 : 0.85;
@@ -245,7 +300,9 @@ function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
   for (const v of vehicles) v.setNightMode(mode === 'night');
 
   skyDome.setTimeOfDay(mode);
-  atmosphereFog.setTimeOfDay(mode);
+  // Recompiles every material, so only when the time of day really changes
+  if (mode !== fogMode) atmosphereFog.setTimeOfDay(mode);
+  fogMode = mode;
 
   btnTime.classList.remove('btn-time-golden', 'btn-time-day', 'btn-time-night');
 
@@ -311,6 +368,15 @@ function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
     btnTime.classList.add('btn-time-day');
   }
 
+  if (weather === 'snow') {
+    // Snowy air is whiter and closes in
+    const fog = scene.fog as THREE.Fog;
+    fog.color.lerp(new THREE.Color(0xe8eef7), mode === 'night' ? 0.12 : 0.6);
+    fog.near *= 0.45;
+    fog.far *= 0.62;
+  }
+  snow.setTimeOfDay(mode);
+
   if (showNotice) {
     showToast(
       mode === 'golden'
@@ -335,7 +401,12 @@ btnTime.addEventListener('click', () => {
 
 btnRain.addEventListener('click', () => {
   sfx.unlock();
-  applyRain(!rainActive, true);
+  cycleWeather();
+});
+
+btnXray.addEventListener('click', () => {
+  sfx.unlock();
+  showXray((xray.stage + 1) % XRAY_STAGES.length);
 });
 
 btnSlowMo.addEventListener('click', () => {
@@ -352,7 +423,8 @@ window.addEventListener('keydown', (e) => {
   // Ignore auto-repeat: holding keys must not strobe toggles
   if (e.repeat) return;
   if (e.code === 'KeyN') cycleTimeOfDay(true);
-  if (e.code === 'KeyU') applyRain(!rainActive, true);
+  if (e.code === 'KeyB') showXray((xray.stage + 1) % XRAY_STAGES.length);
+  if (e.code === 'KeyU') cycleWeather();
   if (e.code === 'KeyM') applyMusic(!musicEnabled, true);
 });
 
@@ -364,6 +436,7 @@ btnQuality.addEventListener('click', () => {
 });
 
 function updateModeHUD() {
+  if (xray.stage > 0) showXray(xray.stage);
   if (activeVehicle) {
     modeIcon.textContent = activeVehicle.emoji;
     modeLabel.textContent = activeVehicle.name;
@@ -713,7 +786,7 @@ function tick(now: number) {
       followCam.update(dt, player.position, player.heading, 'foot', walking);
     }
 
-    const isWet = rainActive || timeMode !== 'day';
+    const isWet = weather !== 'snow' && (weather === 'rain' || timeMode !== 'day');
     driveFeel.update(simDt, dt, activeVehicle, isWet, isSlowMo);
 
     const focusPos = activeVehicle ? activeVehicle.position : player.position;
@@ -745,8 +818,10 @@ function tick(now: number) {
       activeVehicle ? activeVehicle.speed : 0
     );
     rain.update(simElapsed, timeScale, focusPos.x, focusPos.z);
+    snow.update(dt, simElapsed, focusPos.x, focusPos.z);
+    xray.update(activeVehicle);
     sfx.updateAmbience(
-      rainActive,
+      weather === 'rain',
       activeVehicle ? activeVehicle.driftAmount : 0,
       activeVehicle ? Math.abs(activeVehicle.speed) / activeVehicle.maxSpeed : 0,
       timeScale,
@@ -802,11 +877,12 @@ async function init() {
   const initialQ = detectInitialQuality();
   world = buildSurabayaWorld(mapData, initialQ);
   scene.add(world.group);
+  keepSnowOff(world.crowd.group);
   minimap = new SurabayaMinimap(minimapCanvas, mapData);
 
   applyQuality(initialQ, false);
   applyTimeOfDay('golden', false);
-  applyRain(true, false);
+  applyWeather('rain', false);
   applyMusic(true, false);
   starCountEl.textContent = '0 / ' + world.stars.length;
   updateModeHUD();
@@ -836,7 +912,10 @@ requestAnimationFrame(tick);
       mode: activeVehicle ? activeVehicle.id : 'foot',
       timeOfDay: timeMode,
       quality: currentQuality,
-      raining: rainActive,
+      raining: weather === 'rain',
+      weather,
+      xrayStage: xray.stage,
+      tires: activeVehicle ? activeVehicle.getTires() : null,
       slowMo: isSlowMoNow(),
       timeScale: Number(timeScale.toFixed(2)),
       musicEnabled,
@@ -871,7 +950,13 @@ requestAnimationFrame(tick);
     applyQuality(q, false);
   },
   setRain(active: boolean) {
-    applyRain(active, false);
+    applyWeather(active ? 'rain' : 'clear', false);
+  },
+  setWeather(next: Weather) {
+    applyWeather(next, false);
+  },
+  setXray(stage: number) {
+    showXray(stage);
   },
   setSlowMo(active: boolean) {
     applyManualSlowMo(active, false);

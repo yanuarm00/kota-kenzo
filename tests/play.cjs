@@ -1,5 +1,5 @@
 // Plays the built game in a headless browser and checks the things that broke before.
-//   npm test                     all scenarios, in parallel
+//   npm test                     all scenarios, four at a time
 //   npm test -- foot road        only these
 //   npm test -- car --shots      also save screenshots to tests/shots/
 // Needs a fresh `npm run build` and Playwright with Chromium (see AGENTS.md).
@@ -148,6 +148,86 @@ const scenarios = {
     check('aspal tidak tertutup tanah', bare === 0, `${bare} dari ${frames.length} frame`);
   },
 
+  // Rain, snow, clear: the button steps through them and snow makes fast turns wider
+  async weather({ page, game, wait, check, shot }) {
+    await page.setViewportSize({ width: 480, height: 300 });
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('u');
+      await wait(200);
+      seen.push((await game('getState')).weather);
+    }
+    check('tombol cuaca berputar', seen.join() === 'snow,clear,rain', seen);
+
+    await game('enterVehicleById', 'mobil-merah');
+    // Heading change per metre driven, with the wheel fully turned at speed
+    const curve = async (weather) => {
+      await game('setWeather', weather);
+      await game('driveActiveVehicle', 84, 68, 0, 27);
+      await page.keyboard.down('w');
+      await page.keyboard.down('d');
+      const turn = await page.evaluate(async () => {
+        const at = () => window.__KOTA_KENZO__.getState().vehicles.find((v) => v.id === 'mobil-merah').pos;
+        const path = [at()];
+        for (let i = 0; i < 9; i++) {
+          await new Promise(requestAnimationFrame);
+          path.push(at());
+        }
+        const dir = (a, b) => Math.atan2(b[0] - a[0], b[2] - a[2]);
+        const n = path.length;
+        return Math.abs(dir(path[n - 2], path[n - 1]) - dir(path[1], path[2])) / Math.hypot(path[n - 1][0] - path[1][0], path[n - 1][2] - path[1][2]);
+      });
+      await page.keyboard.up('d');
+      await page.keyboard.up('w');
+      return turn;
+    };
+    const dry = await curve('clear');
+    const snow = await curve('snow');
+    check('belokan kencang lebih lebar di salju', snow < dry * 0.95 && snow > dry * 0.5, [dry, snow]);
+    await wait(1500);
+    await shot('salju');
+  },
+
+  // Every step of "Bongkar Gambar" shows a different picture and the last one gives it all back
+  async xray({ page, game, wait, check, shot }) {
+    await game('enterVehicleById', 'mobil-merah');
+    await game('driveActiveVehicle', 84, 68, 0, 0);
+    await wait(500);
+    const looks = [];
+    for (let i = 1; i <= 7; i++) {
+      await page.locator('#btn-xray').tap();
+      await wait(wantShots ? 900 : 400);
+      const draws = await page.evaluate(() => window.__KOTA_KENZO__.getState().drawCalls);
+      looks.push(`${await page.locator('#xray-label b').textContent()}:${draws}`);
+      await shot(`langkah-${i}`);
+    }
+    check('enam langkah lalu kembali utuh', (await game('getState')).xrayStage === 0 && looks[0].startsWith('1/6'), looks);
+    const label = await page.locator('#xray-label').isVisible();
+    check('keterangan hilang di akhir', !label, String(label));
+  },
+
+  // Gas loads the rear tyres, a right turn loads the left ones
+  async tires({ page, game, until, check, shot }) {
+    await page.setViewportSize({ width: 480, height: 300 });
+    await game('enterVehicleById', 'mobil-merah');
+    await game('driveActiveVehicle', 84, 68, 0, 0);
+    await game('setXray', 6);
+    const sum = (tires, pick) => tires.filter(pick).reduce((a, t) => a + t.load, 0);
+    await page.keyboard.down('w');
+    await until(async () => (await game('getState')).vehicles[0].speed > 8);
+    const gas = (await game('getState')).tires;
+    await shot('ban-gas');
+    check('gas: beban pindah ke ban belakang', sum(gas, (t) => t.z < 0) > sum(gas, (t) => t.z > 0) + 0.2, gas.map((t) => t.load));
+    await until(async () => (await game('getState')).vehicles[0].speed > 18);
+    await page.keyboard.down('d');
+    await until(async () => Math.abs((await game('getState')).tires[0].side) > 0.15, 5000);
+    const turn = (await game('getState')).tires;
+    await shot('ban-belok');
+    await page.keyboard.up('d');
+    await page.keyboard.up('w');
+    check('belok kanan: beban pindah ke ban kiri', sum(turn, (t) => t.x > 0) > sum(turn, (t) => t.x < 0) + 0.2, turn.map((t) => t.load));
+  },
+
   // Buttons fit and win over the touch zones; N steps to the next time of day
   async hud({ page, game, wait, check, shot }) {
     for (const [width, height] of [[1280, 800], [740, 360], [640, 360]]) {
@@ -164,12 +244,13 @@ const scenarios = {
           right: at(innerWidth * 0.6, innerHeight * 0.5),
           jump: mid('btn-jump'),
           full: mid('btn-fullscreen'),
+          xray: mid('btn-xray'),
           edge: document.getElementById('btn-fullscreen').getBoundingClientRect().right,
         };
       });
       const ok =
         r.left === 'joystick-zone' && r.right === 'look-zone' && r.jump === 'btn-jump' &&
-        r.full === 'btn-fullscreen' && r.edge <= width;
+        r.full === 'btn-fullscreen' && r.xray === 'btn-xray' && r.edge <= width;
       check(`zona sentuh dan tombol di ${width}x${height}`, ok, r);
       await shot(`hud-${width}`);
     }
@@ -251,6 +332,12 @@ async function run(name, url) {
   const server = await preview({ root: ROOT, logLevel: 'error', preview: { port: 4180, host: '127.0.0.1', open: false } });
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
   const names = picked.length ? picked : Object.keys(scenarios);
-  const results = await Promise.all(names.map((n) => run(n, url)));
+  // Four browsers at a time: more would only slow each other down
+  const queue = [...names];
+  const results = [];
+  const worker = async () => {
+    while (queue.length) results.push(await run(queue.shift(), url));
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
   process.exit(results.every(Boolean) ? 0 : 1);
 })();
