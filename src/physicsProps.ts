@@ -357,7 +357,7 @@ export function createPhysicsPropsSystem(
 
   // Delivery crate stacks along Jl. Pahlawan west curb & open plaza edge
   addCratePyramid(70.5, 22, 3, 0);   // 6-box stack near Kenzo & Mobil Merah
-  addCratePyramid(73.2, 40, 2, 1);   // 3-box stack near Motor Skutik
+  addCratePyramid(73.2, 40, 2, 1);   // 3-box stack near Motor Sport
   addCratePyramid(74.0, 62, 3, 0);   // 6-box stack along Jl. Pahlawan
   addCratePyramid(73.2, 12, 2, 0);   // 3-box stack north side
 

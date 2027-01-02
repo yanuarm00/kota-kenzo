@@ -390,24 +390,27 @@ export class RealisticKidPlayer {
   setRidingMotorbikePose(active: boolean) {
     this.ridingMotorbike = active;
     this.contactShadow.visible = !active;
-    this.upperBody.rotation.set(active ? 0.14 : 0, 0, 0);
+    this.upperBody.rotation.set(active ? 0.6 : 0, 0, 0);
     this.body.rotation.set(0, 0, 0);
     this.body.position.y = 0;
-    this.headGroup.rotation.set(0, 0, 0);
+    // Sport riding: chest low, eyes on the road
+    this.headGroup.rotation.set(active ? -0.5 : 0, 0, 0);
     this.leftFoot.rotation.set(0, 0, 0);
     this.rightFoot.rotation.set(0, 0, 0);
     if (active) {
-      this.leftLeg.rotation.x = -0.95;
-      this.rightLeg.rotation.x = -0.95;
-      this.leftShin.rotation.x = 1.05;
-      this.rightShin.rotation.x = 1.05;
-      this.leftArm.rotation.set(-0.82, 0, -0.06);
-      this.rightArm.rotation.set(-0.82, 0, 0.06);
-      this.leftForearm.rotation.x = -0.35;
-      this.rightForearm.rotation.x = -0.35;
+      this.leftLeg.rotation.set(-1.15, 0, -0.3);
+      this.rightLeg.rotation.set(-1.15, 0, 0.3);
+      this.leftShin.rotation.x = 1.65;
+      this.rightShin.rotation.x = 1.65;
+      this.leftFoot.rotation.x = -0.3;
+      this.rightFoot.rotation.x = -0.3;
+      this.leftArm.rotation.set(-1.25, 0, -0.18);
+      this.rightArm.rotation.set(-1.25, 0, 0.18);
+      this.leftForearm.rotation.x = -0.4;
+      this.rightForearm.rotation.x = -0.4;
     } else {
-      this.leftLeg.rotation.x = 0;
-      this.rightLeg.rotation.x = 0;
+      this.leftLeg.rotation.set(0, 0, 0);
+      this.rightLeg.rotation.set(0, 0, 0);
       this.leftShin.rotation.x = 0;
       this.rightShin.rotation.x = 0;
       this.leftArm.rotation.set(0, 0, -0.05);

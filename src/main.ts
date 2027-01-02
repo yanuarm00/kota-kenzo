@@ -6,6 +6,9 @@ import { ArcadeVehicle } from './vehicles';
 import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { DriveFeel } from './driveFeel';
+import { createSnowSystem, installSnowCover, keepSnowOff } from './snow';
+import { EndlessRide } from './endlessRide';
+import { RIDE_LENGTH } from './rideRoute';
 import { SurabayaMinimap } from './minimap';
 import { sfx } from './audio';
 import { createPostProcessing, type GraphicsQuality } from './postprocessing';
@@ -25,6 +28,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
+installSnowCover();
 const scene = new THREE.Scene();
 const envMaps = createProceduralEnvironment(renderer);
 const skyDome = createSkyDome();
@@ -32,6 +36,8 @@ skyDome.mesh.scale.setScalar(4.0); // radius 800m for 1.5x2km city
 scene.add(skyDome.mesh);
 const rain = createRainSystem();
 scene.add(rain.mesh);
+const snow = createSnowSystem();
+scene.add(snow.mesh);
 const atmosphereFog = installAtmosphereFog(scene);
 scene.fog = new THREE.Fog(SKY.golden.horizon, 95, 560);
 
@@ -103,9 +109,9 @@ const vehicles: ArcadeVehicle[] = [
     heading: 0.06,
   }),
   new ArcadeVehicle({
-    id: 'motor-bebek',
-    name: 'Motor Skutik',
-    emoji: '🛵',
+    id: 'motor-sport',
+    name: 'Motor Sport',
+    emoji: '🏍️',
     kind: 'motorbike',
     x: 81.0,
     z: 32,
@@ -121,7 +127,12 @@ const vehicles: ArcadeVehicle[] = [
     heading: 0.06,
   }),
 ];
-for (const v of vehicles) scene.add(v.root);
+for (const v of vehicles) {
+  scene.add(v.root);
+  keepSnowOff(v.root);
+}
+keepSnowOff(player.root);
+
 
 // Controls & HUD elements
 const controls = new GameControls(() => sfx.unlock());
@@ -135,6 +146,8 @@ const startOverlay = document.getElementById('start-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnTime = document.getElementById('btn-time') as HTMLButtonElement;
 const btnRain = document.getElementById('btn-rain') as HTMLButtonElement;
+const btnRide = document.getElementById('btn-ride') as HTMLButtonElement;
+const rideFade = document.getElementById('ride-fade')!;
 const btnSlowMo = document.getElementById('btn-slowmo') as HTMLButtonElement;
 const btnMusic = document.getElementById('btn-music') as HTMLButtonElement;
 const btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
@@ -149,7 +162,9 @@ let nearestVehicle: ArcadeVehicle | null = null;
 let starsCollected = 0;
 let toastTimer = 0;
 let timeMode: TimeOfDay = 'golden';
-let rainActive = true;
+type Weather = 'rain' | 'snow' | 'clear';
+let weather: Weather = 'rain';
+let fogMode: TimeOfDay | null = null;
 let manualSlowMo = false;
 let autoSlowMoTimer = 0;
 let autoSlowMoCooldown = 0;
@@ -190,13 +205,93 @@ function setIconButton(btn: HTMLButtonElement, icon: string, label: string) {
   btn.querySelector('.icon-btn-label')!.textContent = label;
 }
 
-function applyRain(active: boolean, showNotice = false) {
-  rainActive = active;
-  rain.setRain(active);
-  if (world) world.setRain(active);
-  setIconButton(btnRain, active ? '🌧️' : '☁️', active ? 'Hujan' : 'Cerah');
-  btnRain.classList.toggle('btn-rain-on', active);
-  if (showNotice) showToast(active ? 'Hujan & riak genangan aktif! 🌧️' : 'Cuaca cerah! ☀️', 1.8);
+const WEATHER: Record<Weather, { icon: string; label: string; notice: string; grip: number }> = {
+  rain: { icon: '🌧️', label: 'Hujan', notice: 'Hujan! Jalan agak licin 🌧️', grip: 0.9 },
+  snow: { icon: '❄️', label: 'Salju', notice: 'Salju ajaib di Surabaya! Jalan licin ❄️', grip: 0.72 },
+  clear: { icon: '☁️', label: 'Cerah', notice: 'Cuaca cerah! ☀️', grip: 1 },
+};
+
+function applyWeather(next: Weather, showNotice = false) {
+  weather = next;
+  rain.setRain(next === 'rain');
+  snow.setActive(next === 'snow');
+  if (world) {
+    world.setRain(next === 'rain');
+    world.setSnow(next === 'snow');
+  }
+  const w = WEATHER[next];
+  for (const v of vehicles) v.setGrip(w.grip);
+  setIconButton(btnRain, w.icon, w.label);
+  btnRain.classList.toggle('btn-rain-on', next !== 'clear');
+  applyTimeOfDay(timeMode, false);
+  if (showNotice) showToast(w.notice, 1.8);
+}
+
+function cycleWeather() {
+  applyWeather(weather === 'rain' ? 'snow' : weather === 'snow' ? 'clear' : 'rain', true);
+}
+
+// One look per lap of the endless ride
+const RIDE_MOODS: [TimeOfDay, Weather][] = [
+  ['golden', 'clear'],
+  ['night', 'rain'],
+  ['day', 'snow'],
+  ['golden', 'rain'],
+  ['day', 'clear'],
+  ['night', 'snow'],
+];
+
+const ride = new EndlessRide(scene, (lap) => {
+  fadeThrough(() => applyRideMood(lap));
+  if (lap === 1) {
+    showToast(`Ternyata jalannya cuma ${RIDE_LENGTH} meter! 🤯`, 6);
+    ride.reveal();
+  } else {
+    showToast(`Putaran ${lap + 1}! 🏍️`, 2);
+  }
+});
+
+function applyRideMood(lap: number) {
+  const [time, sky] = RIDE_MOODS[lap % RIDE_MOODS.length];
+  timeMode = time;
+  applyWeather(sky, false);
+}
+
+// A soft blink hides jumps and the moment the whole city changes its light
+function fadeThrough(change: () => void) {
+  rideFade.classList.add('on');
+  window.setTimeout(() => {
+    change();
+    rideFade.classList.remove('on');
+  }, 320);
+}
+
+function stopRide(notice: string) {
+  ride.stop();
+  btnRide.classList.remove('btn-ride-on');
+  showToast(notice, 2);
+}
+
+function toggleRide() {
+  if (ride.active) {
+    stopRide('Sekarang Kenzo yang pegang setir! 🏍️');
+    return;
+  }
+  const bike = vehicles.find((v) => v.kind === 'motorbike')!;
+  fadeThrough(() => {
+    if (!world || ride.active) return;
+    if (activeVehicle !== bike) {
+      if (activeVehicle) exitVehicle();
+      enterVehicle(bike);
+    }
+    applyManualSlowMo(false);
+    ride.start(bike);
+    applyRideMood(0);
+    followCam.setManualPose(null);
+    followCam.snap(bike.position, bike.heading, bike.kind);
+    btnRide.classList.add('btn-ride-on');
+    showToast('Keliling tanpa ujung! Setir atau GAS untuk ambil alih 🏍️', 3.5);
+  });
 }
 
 function applyManualSlowMo(active: boolean, showNotice = false) {
@@ -218,6 +313,7 @@ function applyQuality(q: GraphicsQuality, showNotice = false) {
   currentQuality = q;
   post.setQuality(q);
   rain.setQuality(q);
+  snow.setQuality(q);
   driveFeel.setQuality(q);
   if (world) world.setQuality(q);
   for (const v of vehicles) v.setBakedAO(true);
@@ -245,7 +341,9 @@ function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
   for (const v of vehicles) v.setNightMode(mode === 'night');
 
   skyDome.setTimeOfDay(mode);
-  atmosphereFog.setTimeOfDay(mode);
+  // Recompiles every material, so only when the time of day really changes
+  if (mode !== fogMode) atmosphereFog.setTimeOfDay(mode);
+  fogMode = mode;
 
   btnTime.classList.remove('btn-time-golden', 'btn-time-day', 'btn-time-night');
 
@@ -311,6 +409,15 @@ function applyTimeOfDay(mode: TimeOfDay, showNotice = false) {
     btnTime.classList.add('btn-time-day');
   }
 
+  if (weather === 'snow') {
+    // Snowy air is whiter and closes in
+    const fog = scene.fog as THREE.Fog;
+    fog.color.lerp(new THREE.Color(0xe8eef7), mode === 'night' ? 0.12 : 0.6);
+    fog.near *= 0.45;
+    fog.far *= 0.62;
+  }
+  snow.setTimeOfDay(mode);
+
   if (showNotice) {
     showToast(
       mode === 'golden'
@@ -335,7 +442,12 @@ btnTime.addEventListener('click', () => {
 
 btnRain.addEventListener('click', () => {
   sfx.unlock();
-  applyRain(!rainActive, true);
+  cycleWeather();
+});
+
+btnRide.addEventListener('click', () => {
+  sfx.unlock();
+  toggleRide();
 });
 
 btnSlowMo.addEventListener('click', () => {
@@ -352,7 +464,8 @@ window.addEventListener('keydown', (e) => {
   // Ignore auto-repeat: holding keys must not strobe toggles
   if (e.repeat) return;
   if (e.code === 'KeyN') cycleTimeOfDay(true);
-  if (e.code === 'KeyU') applyRain(!rainActive, true);
+  if (e.code === 'KeyL' && started) toggleRide();
+  if (e.code === 'KeyU') cycleWeather();
   if (e.code === 'KeyM') applyMusic(!musicEnabled, true);
 });
 
@@ -395,6 +508,7 @@ function enterVehicle(v: ArcadeVehicle) {
 
 function exitVehicle() {
   if (!activeVehicle || !world) return;
+  if (ride.active) stopRide('');
   const v = activeVehicle;
   v.speed *= 0.25;
   v.settle();
@@ -576,11 +690,15 @@ function tick(now: number) {
     if (activeVehicle) {
       const gasVal = input.gas ? 1 : Math.max(0, -input.joyY);
       const brakeVal = input.brake ? 1 : Math.max(0, input.joyY);
-      activeVehicle.update(simDt, gasVal, brakeVal, input.joyX, world.resolveCircle, input.drift);
+      if (ride.active && (gasVal > 0.3 || brakeVal > 0.3 || Math.abs(input.joyX) > 0.3 || input.drift)) {
+        stopRide('Sekarang Kenzo yang pegang setir! 🏍️');
+      }
+      if (ride.active) ride.drive(simDt, activeVehicle, world.getTrafficCars());
+      else activeVehicle.update(simDt, gasVal, brakeVal, input.joyX, world.resolveCircle, input.drift);
 
       // Gentle bouncy collision with other parked player vehicles
       for (const other of vehicles) {
-        if (other === activeVehicle) continue;
+        if (other === activeVehicle || ride.active) continue;
         const dx = activeVehicle.position.x - other.position.x;
         const dz = activeVehicle.position.z - other.position.z;
         const dist = Math.hypot(dx, dz);
@@ -602,7 +720,7 @@ function tick(now: number) {
       }
 
       // Gentle bouncy collision with moving NPC traffic cars & taxis
-      for (const car of world.getTrafficCars()) {
+      for (const car of ride.active ? [] : world.getTrafficCars()) {
         const dx = activeVehicle.position.x - car.x;
         const dz = activeVehicle.position.z - car.z;
         const dist = Math.hypot(dx, dz);
@@ -713,7 +831,7 @@ function tick(now: number) {
       followCam.update(dt, player.position, player.heading, 'foot', walking);
     }
 
-    const isWet = rainActive || timeMode !== 'day';
+    const isWet = weather !== 'snow' && (weather === 'rain' || timeMode !== 'day');
     driveFeel.update(simDt, dt, activeVehicle, isWet, isSlowMo);
 
     const focusPos = activeVehicle ? activeVehicle.position : player.position;
@@ -745,8 +863,9 @@ function tick(now: number) {
       activeVehicle ? activeVehicle.speed : 0
     );
     rain.update(simElapsed, timeScale, focusPos.x, focusPos.z);
+    snow.update(dt, simElapsed, focusPos.x, focusPos.z);
     sfx.updateAmbience(
-      rainActive,
+      weather === 'rain',
       activeVehicle ? activeVehicle.driftAmount : 0,
       activeVehicle ? Math.abs(activeVehicle.speed) / activeVehicle.maxSpeed : 0,
       timeScale,
@@ -776,6 +895,7 @@ function tick(now: number) {
     camera.lookAt(0, 14, 0);
   }
 
+  ride.applyReveal(dt, camera, scene, activeVehicle);
   skyDome.follow(camera);
   nightSkyGroup.position.copy(camera.position);
   if (activeVehicle) {
@@ -789,6 +909,7 @@ function tick(now: number) {
   }
   post.update(elapsed);
   post.render();
+  ride.restoreFog(scene);
 }
 
 // Bootstrap: load preprocessed Surabaya OSM map JSON
@@ -802,11 +923,12 @@ async function init() {
   const initialQ = detectInitialQuality();
   world = buildSurabayaWorld(mapData, initialQ);
   scene.add(world.group);
+  keepSnowOff(world.crowd.group);
   minimap = new SurabayaMinimap(minimapCanvas, mapData);
 
   applyQuality(initialQ, false);
   applyTimeOfDay('golden', false);
-  applyRain(true, false);
+  applyWeather('rain', false);
   applyMusic(true, false);
   starCountEl.textContent = '0 / ' + world.stars.length;
   updateModeHUD();
@@ -836,7 +958,10 @@ requestAnimationFrame(tick);
       mode: activeVehicle ? activeVehicle.id : 'foot',
       timeOfDay: timeMode,
       quality: currentQuality,
-      raining: rainActive,
+      raining: weather === 'rain',
+      weather,
+      ride: ride.getStats(),
+      tires: activeVehicle ? activeVehicle.getTires() : null,
       slowMo: isSlowMoNow(),
       timeScale: Number(timeScale.toFixed(2)),
       musicEnabled,
@@ -871,7 +996,16 @@ requestAnimationFrame(tick);
     applyQuality(q, false);
   },
   setRain(active: boolean) {
-    applyRain(active, false);
+    applyWeather(active ? 'rain' : 'clear', false);
+  },
+  setWeather(next: Weather) {
+    applyWeather(next, false);
+  },
+  toggleRide() {
+    toggleRide();
+  },
+  skipRideTo(share: number) {
+    if (activeVehicle && ride.active) ride.skipTo(share, activeVehicle);
   },
   setSlowMo(active: boolean) {
     applyManualSlowMo(active, false);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { createSportBike } from './sportBike';
 import { createSignMaterial } from './palette';
 import { buildVehicleHeadlightBeams } from './volumetrics';
 import { createVehicleContactShadow } from './ao';
@@ -22,6 +23,9 @@ const BODY_SIZE: Record<VehicleKind, { halfW: number; halfL: number }> = {
   motorbike: { halfW: 0.35, halfL: 0.95 },
   angkot: { halfW: 1.05, halfL: 2.25 },
 };
+
+const SPRING_TRAVEL = 0.085; // metres a spring moves when its load doubles
+const CORNER_LIMIT = 80; // sideways acceleration the tyres hold on a dry road (arcade scale)
 
 export class ArcadeVehicle {
   readonly id: string;
@@ -46,11 +50,11 @@ export class ArcadeVehicle {
   private wheelRadius = 0.34;
   private wheelRestY: number[] = [];
   private nightMode = false;
-  // Suspension: springs for nose dive/squat and for the body bouncing on the road
-  private pitch = 0;
-  private pitchVel = 0;
-  private bounce = 0;
-  private bounceVel = 0;
+  // Suspension: one spring per wheel
+  private springs: { squash: number; vel: number; load: number }[] = [];
+  private accelForward = 0;
+  private accelSide = 0;
+  private grip = 1;
   private travelled = 0;
   private lastSpeed = 0;
   private impact = 0;
@@ -108,9 +112,10 @@ export class ArcadeVehicle {
     this.chassis.add(this.seatMount);
 
     if (opts.kind === 'car') this.buildRealisticRedCar();
-    else if (opts.kind === 'motorbike') this.buildRealisticScooter();
+    else if (opts.kind === 'motorbike') this.buildSportBike();
     else this.buildRealisticAngkot();
     this.wheelRestY = this.wheelMounts.map((w) => w.position.y);
+    this.springs = this.wheelMounts.map(() => ({ squash: 0, vel: 0, load: 1 }));
 
     this.syncTransform();
   }
@@ -124,10 +129,7 @@ export class ArcadeVehicle {
     isFront: boolean,
     withCaliper = false
   ) {
-    const mount = new THREE.Group();
-    mount.position.set(x, y, z);
-    const wheel = this.makeAlloyWheel(radius, width);
-    mount.add(wheel);
+    const mount = this.mountWheel(this.makeAlloyWheel(radius, width), x, y, z, isFront);
 
     if (withCaliper) {
       const caliperMat = new THREE.MeshStandardMaterial({
@@ -143,11 +145,17 @@ export class ArcadeVehicle {
       caliper.position.set(sideSign * width * 0.26, radius * 0.2, -radius * 0.34);
       mount.add(caliper);
     }
+  }
 
+  private mountWheel(wheel: THREE.Group, x: number, y: number, z: number, isFront: boolean): THREE.Group {
+    const mount = new THREE.Group();
+    mount.position.set(x, y, z);
+    mount.add(wheel);
     this.chassis.add(mount);
     this.wheelMounts.push(mount);
     this.wheelMeshes.push(wheel);
     if (isFront) this.frontWheelPivots.push(mount);
+    return mount;
   }
 
   private makeAlloyWheel(radius: number, width: number): THREE.Group {
@@ -375,101 +383,31 @@ export class ArcadeVehicle {
     this.addWheelAssembly(0.88, 0.34, -1.30, 0.34, 0.27, false, true);
   }
 
-  private buildRealisticScooter() {
-    const paint = this.makeCarPaint(0x1f6fb8, 0.22, 0.42);
-    const whiteTrim = this.makeCarPaint(0xf1f3f5, 0.26, 0.2);
-    const darkPlastic = new THREE.MeshStandardMaterial({ color: 0x20252d, roughness: 0.72, metalness: 0.15 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xe5e9f0, roughness: 0.14, metalness: 0.95 });
-
-    // Lower deck & rear side fairings
-    const deck = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.14, 1.15, 2, 0.04), darkPlastic);
-    deck.position.set(0, 0.30, -0.05);
-    deck.castShadow = true;
-    this.chassis.add(deck);
-
-    const rearBody = new THREE.Mesh(new RoundedBoxGeometry(0.50, 0.38, 0.92, 2, 0.10), paint);
-    rearBody.position.set(0, 0.56, -0.45);
-    rearBody.castShadow = true;
-    this.chassis.add(rearBody);
-
-    // Curved leg shield / front apron
-    const apron = new THREE.Mesh(new RoundedBoxGeometry(0.54, 0.72, 0.24, 2, 0.08), whiteTrim);
-    apron.position.set(0, 0.68, 0.52);
-    apron.rotation.x = -0.24;
-    apron.castShadow = true;
-    this.chassis.add(apron);
-
-    const frontNose = new THREE.Mesh(new RoundedBoxGeometry(0.38, 0.42, 0.24, 2, 0.08), paint);
-    frontNose.position.set(0, 0.78, 0.64);
-    frontNose.rotation.x = -0.20;
-    this.chassis.add(frontNose);
-
-    // Front mudguard
-    const mudguard = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.12, 0.42, 2, 0.05), paint);
-    mudguard.position.set(0, 0.52, 0.70);
-    this.chassis.add(mudguard);
-
-    // Steering column & handlebars + mirrors
-    const headCowl = new THREE.Mesh(new RoundedBoxGeometry(0.44, 0.18, 0.24, 2, 0.06), paint);
-    headCowl.position.set(0, 1.06, 0.48);
-    this.chassis.add(headCowl);
-
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.78, 8), darkPlastic);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 1.06, 0.44);
-    this.chassis.add(bar);
-
-    for (const mx of [-0.30, 0.30]) {
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.18, 6), chrome);
-      stem.position.set(mx, 1.15, 0.44);
-      this.chassis.add(stem);
-      const mir = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.07, 0.03, 1, 0.02), darkPlastic);
-      mir.position.set(mx * 1.15, 1.24, 0.44);
-      this.chassis.add(mir);
-    }
-
-    // Contoured leather seat
-    const seat = new THREE.Mesh(new RoundedBoxGeometry(0.40, 0.14, 0.82, 2, 0.06), darkPlastic);
-    seat.position.set(0, 0.78, -0.36);
-    seat.castShadow = true;
-    this.chassis.add(seat);
-
-    // Chrome exhaust muffler
-    const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.68, 10), chrome);
-    muffler.rotation.x = Math.PI / 2 - 0.12;
-    muffler.position.set(0.28, 0.34, -0.56);
-    this.chassis.add(muffler);
-
-    // Headlight & taillight
-    const mbHeadMat = new THREE.MeshStandardMaterial({
+  private buildSportBike() {
+    const headMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: new THREE.Color(0xfff1c4),
       emissiveIntensity: 0.75,
     });
-    const mbTailMat = new THREE.MeshStandardMaterial({
+    const tailMat = new THREE.MeshStandardMaterial({
       color: 0xff2b2b,
       emissive: new THREE.Color(0xff1e1e),
       emissiveIntensity: 0.65,
     });
-    this.headlightMats.push(mbHeadMat);
-    this.taillightMats.push(mbTailMat);
+    this.headlightMats.push(headMat);
+    this.taillightMats.push(tailMat);
 
-    const hl = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.12, 0.08, 1, 0.03), mbHeadMat);
-    hl.position.set(0, 1.05, 0.60);
-    this.chassis.add(hl);
+    const bike = createSportBike(headMat, tailMat);
+    this.chassis.add(bike.body);
 
-    const tl = new THREE.Mesh(new RoundedBoxGeometry(0.20, 0.10, 0.06, 1, 0.02), mbTailMat);
-    tl.position.set(0, 0.66, -0.92);
-    this.chassis.add(tl);
-
-    this.headlightBeams = buildVehicleHeadlightBeams([{ x: 0, y: 0.96, z: 0.68 }], 9, 1.8);
+    this.headlightBeams = buildVehicleHeadlightBeams([{ x: 0, y: 0.79, z: 0.84 }], 9, 1.8);
     this.chassis.add(this.headlightBeams);
 
     // Seat mount for Kenzo riding visibly
-    this.seatMount.position.set(0, 0.50, -0.22);
+    this.seatMount.position.set(0, 0.29, -0.26);
 
-    this.addWheelAssembly(0, 0.28, 0.70, 0.28, 0.14, true, false);
-    this.addWheelAssembly(0, 0.28, -0.72, 0.28, 0.16, false, false);
+    this.mountWheel(bike.frontWheel, 0, 0.31, 0.72, true);
+    this.mountWheel(bike.rearWheel, 0, 0.31, -0.72, false);
   }
 
   private buildRealisticAngkot() {
@@ -589,7 +527,7 @@ export class ArcadeVehicle {
       this.speed += this.accel * throttle * dt;
     } else if (brakeReverse > 0.05) {
       if (this.speed > 0.5) {
-        this.speed -= 28 * brakeReverse * dt;
+        this.speed -= 28 * this.grip * brakeReverse * dt;
         if (this.speed < 0) this.speed = 0;
       } else {
         this.speed -= 12 * brakeReverse * dt;
@@ -606,7 +544,7 @@ export class ArcadeVehicle {
     const driftEligible =
       this.speed > 8.5 &&
       Math.abs(steerInput) > 0.22 &&
-      (driftHeld || (this.kind === 'car' && this.speed > 16.0 && Math.abs(steerInput) > 0.72));
+      (driftHeld || (this.kind === 'car' && this.speed > 16.0 * this.grip && Math.abs(steerInput) > 0.72));
 
     let driftTarget = 0;
     if (driftEligible) {
@@ -624,7 +562,10 @@ export class ArcadeVehicle {
     const speedFactor = Math.min(1, Math.abs(this.speed) / 3.5);
     const reverseSign = this.speed >= -0.05 ? 1 : -1;
     const turnBoost = driftEligible ? 1.26 : 1.0;
-    const desiredSteer = -steerInput * this.turnRate * turnBoost * speedFactor * reverseSign;
+    // Tyres can only hold so much sideways push: on a slippery road a fast turn gets wider
+    const gripTurn = (CORNER_LIMIT * this.grip * turnBoost) / Math.max(1, Math.abs(this.speed));
+    const turn = Math.min(this.turnRate * turnBoost, gripTurn);
+    const desiredSteer = -steerInput * turn * speedFactor * reverseSign;
     this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, desiredSteer, Math.min(1, dt * 10));
     this.heading += this.steerAngle * dt;
 
@@ -655,48 +596,91 @@ export class ArcadeVehicle {
     const tailGlow = (this.nightMode ? 1.9 : 0.65) + (this.isBraking || this.isDrifting ? 1.35 : 0);
     for (const m of this.taillightMats) m.emissiveIntensity = tailGlow;
 
-    // A motorbike leans into the turn (more so at speed), a car body rolls out of it
+    // A motorbike leans into the turn, more so at speed; a car body rolls on its springs
     const pace = Math.min(1, Math.abs(this.speed) / this.maxSpeed);
-    const leanTarget =
-      this.kind === 'motorbike'
-        ? steerInput * speedFactor * (0.2 + 0.3 * pace)
-        : -steerInput * speedFactor * (0.035 + 0.04 * pace);
-    this.chassis.rotation.z = THREE.MathUtils.lerp(this.chassis.rotation.z, leanTarget, Math.min(1, dt * 8));
+    if (this.kind === 'motorbike') {
+      // Lean with the wheel or with the corner itself, whichever asks for more
+      const steerLean = steerInput * speedFactor * (0.2 + 0.3 * pace);
+      const cornerLean = THREE.MathUtils.clamp(-this.accelSide / 12, -0.5, 0.5);
+      const leanTarget = Math.abs(cornerLean) > Math.abs(steerLean) ? cornerLean : steerLean;
+      this.chassis.rotation.z = THREE.MathUtils.lerp(this.chassis.rotation.z, leanTarget, Math.min(1, dt * 8));
+    }
     this.updateSuspension(dt, pace);
 
     this.syncTransform();
   }
 
+  // Every wheel has its own spring. Gas, brakes and turning shift load between the tyres,
+  // and the body leans on whatever the springs do.
   private updateSuspension(dt: number, pace: number) {
     if (dt <= 0) return;
-    const accel = (this.speed - this.lastSpeed) / dt;
+    const smooth = 1 - Math.exp(-10 * dt);
+    const accel = THREE.MathUtils.clamp((this.speed - this.lastSpeed) / dt, -30, 30);
+    this.accelForward += (accel - this.accelForward) * smooth;
+    this.accelSide += (this.speed * this.steerAngle - this.accelSide) * smooth;
     this.lastSpeed = this.speed;
     this.travelled += this.speed * dt;
 
-    // Nose lifts under gas and dives under braking
-    const pitchTarget = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.06);
-    this.pitchVel += ((pitchTarget - this.pitch) * 110 - this.pitchVel * 11) * dt;
-    this.pitch += this.pitchVel * dt;
-
-    const roadBumps = (Math.sin(this.travelled * 0.9) + Math.sin(this.travelled * 2.3) * 0.5) * 0.016 * pace;
-    this.bounceVel += ((roadBumps - this.bounce) * 140 - this.bounceVel * 10) * dt;
-    this.bounce += this.bounceVel * dt;
-
+    this.wheelMounts.forEach((w, i) => {
+      const spring = this.springs[i];
+      const { x, z } = w.position;
+      spring.load = Math.max(
+        0.05,
+        1 - this.accelForward * 0.02 * Math.sign(z) - this.accelSide * 0.011 * Math.sign(x)
+      );
+      const along = this.travelled + z;
+      const bump = (Math.sin(along * 0.9 + x) + Math.sin(along * 2.3 - x) * 0.5) * 0.016 * pace;
+      const target = (spring.load - 1) * SPRING_TRAVEL - bump;
+      spring.vel += ((target - spring.squash) * 130 - spring.vel * 11) * dt;
+      spring.squash = THREE.MathUtils.clamp(spring.squash + spring.vel * dt, -0.12, 0.12);
+    });
     this.applySuspension();
   }
 
   // Only the body moves; the wheel mounts stay planted on the road
   private applySuspension() {
-    this.chassis.rotation.x = this.pitch;
-    this.chassis.position.y = this.bounce;
+    let sum = 0, sumZ = 0, sumX = 0, zz = 0, xx = 0;
     this.wheelMounts.forEach((w, i) => {
-      w.position.y = this.wheelRestY[i] - this.bounce + w.position.z * this.pitch;
+      const { x, z } = w.position;
+      const q = this.springs[i].squash;
+      sum += q;
+      sumZ += q * z;
+      sumX += q * x;
+      zz += z * z;
+      xx += x * x;
     });
+    const bounce = -sum / this.wheelMounts.length;
+    const pitch = zz > 0 ? sumZ / zz : 0;
+    this.chassis.position.y = bounce;
+    this.chassis.rotation.x = pitch;
+    // A motorbike has no left and right springs: it leans by itself
+    const roll = xx > 0 ? -sumX / xx : 0;
+    if (xx > 0) this.chassis.rotation.z = roll;
+    this.wheelMounts.forEach((w, i) => {
+      w.position.y = this.wheelRestY[i] - bounce + w.position.z * pitch - w.position.x * roll;
+    });
+  }
+
+  // Per tyre: load (1 = its share at rest), push on the car, and how much of the grip is used
+  getTires() {
+    const forward = this.accelForward / 34;
+    const side = this.accelSide / CORNER_LIMIT;
+    const gripUse = Math.min(1, Math.hypot(forward, side) / this.grip);
+    return this.wheelMounts.map((w, i) => {
+      const load = this.springs[i].load;
+      return { x: w.position.x, z: w.position.z, load, side: side * load, forward: forward * load, gripUse };
+    });
+  }
+
+  // 1 = dry road; rain and snow give less
+  setGrip(grip: number) {
+    this.grip = grip;
   }
 
   // Stand level again once parked
   settle() {
-    this.pitch = this.pitchVel = this.bounce = this.bounceVel = this.impact = 0;
+    for (const spring of this.springs) Object.assign(spring, { squash: 0, vel: 0, load: 1 });
+    this.accelForward = this.accelSide = this.impact = 0;
     this.driftAngle = 0;
     this.driftAmount = 0;
     this.isDrifting = false;
@@ -718,9 +702,11 @@ export class ArcadeVehicle {
   // Gentle suspension jolt when bumping props or vehicles
   applyBumpImpulse(strength: number, rollSign = 1) {
     const s = THREE.MathUtils.clamp(strength, 0.05, 1.0);
-    this.pitchVel -= s * 0.85;
-    this.bounceVel += s * 0.48;
-    this.chassis.rotation.z += rollSign * s * 0.09;
+    this.wheelMounts.forEach((w, i) => {
+      const { x, z } = w.position;
+      this.springs[i].vel -= s * (0.48 + 0.6 * Math.sign(z) + 0.5 * Math.sign(x) * rollSign);
+    });
+    if (this.kind === 'motorbike') this.chassis.rotation.z += rollSign * s * 0.09;
     this.impact = Math.max(this.impact, s * 0.72);
   }
 

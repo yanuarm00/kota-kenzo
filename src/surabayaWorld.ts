@@ -64,6 +64,7 @@ export interface SurabayaWorld {
   castToWall: (ax: number, az: number, bx: number, bz: number) => number;
   setTimeOfDay: (mode: TimeOfDay) => void;
   setRain: (active: boolean) => void;
+  setSnow: (active: boolean) => void;
   setNightMode: (isNight: boolean) => void;
   setQuality: (q: GraphicsQuality) => void;
   setReflectionQuality: (q: ReflectionQuality) => void;
@@ -1351,6 +1352,9 @@ export function buildSurabayaWorld(
     resolveCircle,
     castToWall,
     setTimeOfDay,
+    setSnow(active: boolean) {
+      wetRoadReflection.setSnow(active);
+    },
     setRain(active: boolean) {
       isRaining = active;
       wetRoadReflection.setRain(active);

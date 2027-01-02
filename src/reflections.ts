@@ -11,6 +11,7 @@ export interface WetRoadReflection {
   setTimeOfDay: (mode: TimeOfDay) => void;
   setNightMode: (isNight: boolean) => void;
   setRain: (active: boolean) => void;
+  setSnow: (active: boolean) => void;
   setQuality: (quality: ReflectionQuality) => void;
   setCenter: (x: number, z: number) => void;
   update: (elapsed: number) => void;
@@ -415,9 +416,10 @@ export function createWetRoadReflection(mapData?: SurabayaMapData): WetRoadRefle
   let mode: TimeOfDay = 'golden';
   let quality: ReflectionQuality = 'medium';
   let raining = true;
+  let snowing = false;
 
   const syncVisibility = () => {
-    const isWet = mode === 'golden' || mode === 'night' || raining;
+    const isWet = !snowing && (mode === 'golden' || mode === 'night' || raining);
     if (!isWet) {
       reflector.visible = false;
       lowWetMesh.visible = false;
@@ -470,6 +472,10 @@ export function createWetRoadReflection(mapData?: SurabayaMapData): WetRoadRefle
     setTimeOfDay,
     setNightMode(isNight: boolean) {
       setTimeOfDay(isNight ? 'night' : 'day');
+    },
+    setSnow(active: boolean) {
+      snowing = active;
+      syncVisibility();
     },
     setRain(active: boolean) {
       raining = active;

@@ -34,7 +34,7 @@
         </div>
         <div class="hud-right">
           <button id="btn-time" class="icon-btn btn-time btn-time-golden" type="button" aria-label="Ganti Senja, Siang, atau Malam"><span class="icon-btn-emoji">🌇</span> <span class="icon-btn-label">Senja</span></button>
-          <button id="btn-rain" class="icon-btn btn-rain-on" type="button" aria-label="Aktifkan atau matikan hujan"><span class="icon-btn-emoji">🌧️</span> <span class="icon-btn-label">Hujan</span></button>
+          <button id="btn-rain" class="icon-btn btn-rain-on" type="button" aria-label="Ganti Hujan, Salju, atau Cerah"><span class="icon-btn-emoji">🌧️</span> <span class="icon-btn-label">Hujan</span></button>
           <button id="btn-slowmo" class="icon-btn" type="button" aria-label="Toggle Slow Motion"><span class="icon-btn-emoji">⏱️</span> <span class="icon-btn-label">Slow-Mo</span></button>
           <button id="btn-music" class="icon-btn btn-music-on" type="button" aria-label="Aktifkan atau matikan musik"><span class="icon-btn-emoji">🎵</span> <span class="icon-btn-label">Musik</span></button>
           <button id="btn-quality" class="icon-btn btn-quality" type="button" aria-label="Atur Kualitas Grafis"><span class="icon-btn-emoji">⚙️</span> <span class="icon-btn-label">Sedang</span></button>
@@ -49,6 +49,10 @@
         <canvas id="minimap-canvas" width="136" height="136"></canvas>
         <div id="minimap-label">Tugu Pahlawan · Surabaya</div>
       </div>
+
+      <!-- Endless ride: Kenzo rides around the block by himself -->
+      <button id="btn-ride" class="icon-btn" type="button" aria-label="Keliling tanpa ujung naik motor"><span class="icon-btn-emoji">🏍️</span> <span class="icon-btn-label">Keliling</span></button>
+      <div id="ride-fade" aria-hidden="true"></div>
 
       <!-- OSM Attribution -->
       <div id="osm-attrib">© OpenStreetMap contributors</div>
@@ -117,13 +121,13 @@
           <h1>KOTA KENZO</h1>
           <p class="subtitle">
             Jelajahi jalanan Surabaya dari Tugu Pahlawan, Jl. Pahlawan, hingga Jl. Tunjungan
-            naik Mobil Merah, Motor Skutik, atau Angkot!
+            naik Mobil Merah, Motor Sport, atau Angkot!
           </p>
           <div class="tips-grid">
             <div class="tip">🕹️ <b>Kiri</b>: Jalan / Belok</div>
             <div class="tip">👀 <b>Kanan</b>: Geser arah kamera</div>
             <div class="tip">💨 <b>Drift & Slow-Mo</b>: Shift/Spasi + belok, T Slow-Mo</div>
-            <div class="tip">🌧️ <b>Hujan & Neon</b>: U Hujan, N Waktu, M Musik</div>
+            <div class="tip">🏍️ <b>Keliling</b>: Motor jalan sendiri tanpa ujung (L). U Cuaca, N Waktu</div>
           </div>
           <div class="start-actions">
             <button id="btn-start" class="start-btn" type="button">MAIN SEKARANG ▶</button>
