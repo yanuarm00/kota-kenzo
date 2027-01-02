@@ -75,6 +75,10 @@ Batasan produk yang **tidak boleh dilanggar**:
 
 ## 5. Build, Pengujian & QA Hook
 - **Install & Build**: `npm ci` lalu `npm run build` (`tsc --noEmit && vite build`). Wajib exit code `0` tanpa error TypeScript maupun Vite.
+- **Tes bermain otomatis**: `npm run build && npm test` memainkan hasil build di browser tanpa layar. `npm test -- road car` untuk skenario tertentu, `--shots` untuk gambar di `tests/shots/`.
+  - Skenario (`tests/play.cjs`): `foot` (joystick dan kamera), `bump` (tidak menembus mobil), `car` (gas sambil geser, FOV), `road` (aspal tidak berkedip), `hud` (tombol muat, tombol `N`).
+  - Butuh Playwright. Di Claude Code cloud sudah ada. Di tempat lain: `npm i --no-save playwright && npx playwright install chromium`.
+  - FPS di browser uji tidak mewakili HP, karena berjalan tanpa GPU.
 - **Dev Server**: `npx vite --port 4173 --host 127.0.0.1`
 - **Hook QA Global** (`window.__KOTA_KENZO__`):
   - `isReady()`, `startGame()`, `getState()` (mencakup `mode`, `timeOfDay`, `quality`, `raining`, `slowMo`, `timeScale`, `musicEnabled`, `driftAmount`, `fps`, `fov`, `chunks`, `crowdCount`, `physicsProps`, `playerStridePhase`, `drawCalls`, `triangles`, `vehicles`).
@@ -93,3 +97,12 @@ Batasan produk yang **tidak boleh dilanggar**:
 - Tulis pesan commit singkat dan jelas (contoh: `feat: ...`, `fix: ...`, `docs: ...`).
 - Jangan pernah commit `node_modules/`, `dist/`, berkas sementara, atau kredensial.
 - Jalankan `npm run build` dan cek `git status` sebelum push ke `main`.
+
+## 8. Cara Kerja
+- Mulai dengan `git fetch origin main`; kerjakan di branch, lalu PR. Push ke `main` langsung menerbitkan situs, jadi gabungkan hanya bila pemilik memintanya.
+- Bug: tunjukkan dulu masalahnya, perbaiki, lalu tambah pemeriksaan di `tests/play.cjs`. Jika hook QA berubah, perbarui tesnya.
+- Perubahan kontrol: perbarui juga tips di `index.html` dan bagian Kontrol di `README.md`.
+- Tombol baru harus berada di atas `#joystick-zone` dan `#look-zone`, dengan `pointer-events: auto`.
+- Bidang tanah besar harus dipecah menjadi petak; dua segitiga raksasa membuat aspal berkedip.
+- Hemat konteks: cari dengan grep, baca bagian yang perlu saja, potong log panjang. Jangan membaca `public/data/surabaya-map.json` utuh.
+- Jawab pemilik proyek dalam bahasa Indonesia, dan katakan apa yang belum diuji, terutama di perangkat asli.
