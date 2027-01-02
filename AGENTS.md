@@ -35,6 +35,9 @@ Batasan produk yang **tidak boleh dilanggar**:
 | `src/gait.ts` | Solver langkah biomekanis tanpa *foot sliding* berbasis jarak tempuh pasca-kolisi. |
 | `src/character.ts` | Model Kenzo berartikulasi (`upperBody`, engkel `leftFoot`/`rightFoot`, landing squash, callback `onFootstep`). |
 | `src/vehicles.ts` | `ArcadeVehicle`: supercar **Mobil Merah** (*sculpted* curves, splitter karbon, spoiler GT, louvers, DRL & taillight bar, kaliper kuning), **Motor Sport**, dan **Angkot Surabaya**; `frontWheelPivots` dengan *counter-steer*, satu pegas per ban dengan perpindahan beban (`getTires()`), cengkeraman menurut cuaca (`setGrip()`), dan arcade drift ramah anak. |
+| `src/drawSaver.ts` | Penghemat draw call: `InstancedView` menggambar benda bergerak yang berulang (mobil NPC, pejalan kaki, prop) sebagai instance dan melewati yang di luar pandangan; `mergeSiblings()` menggabung bagian kendaraan dan Kenzo per bahan; `hideFromMirror()` mengeluarkan benda datar/kecil dari pantulan genangan. Mesh asli tetap ada sebagai rangka tak terlihat, jadi gerakkan seperti biasa. |
+| `src/occlusion.ts` | Occlusion culling: sinar di atas peta tinggi gedung menentukan blok kota yang tertutup gedung lain. Dipakai `world.cull(camera, sun)` tiap frame setelah kamera final. Benda baru setinggi lebih dari 5 m di atas gedungnya harus menaikkan `top` di `addBlock`/`addStrip`. |
+| `src/autoSharpness.ts` | Menurunkan ketajaman (1 → 0.6) saat di bawah 42 fps dan menaikkannya lagi saat lancar. Kualitas baru diturunkan bila ini tidak cukup. |
 | `src/sportBike.ts` | Model **Motor Sport** (`createSportBike`): bodi melengkung `loft()`, semua bagian dengan bahan sama digabung jadi satu mesh ber-warna verteks. Pakai pola ini untuk model halus baru agar draw call tetap sedikit. |
 | `src/physicsProps.ts` | 75 prop rigid-body (tumpukan peti kayu, kardus, kerucut lalu lintas, tempat sampah, bola taman, dan 6 papan lipat kuning `HATI-HATI JALAN BASAH`) dengan pantulan, tidur otomatis, dan respawn senyap. |
 | `src/driveFeel.ts` | 3 sistem GPU pooled: asap ban *backlit* berputar (`MAX_SMOKE = 220`), semprotan air ban (`MAX_SPRAY = 200`), dan bekas ban memudar ring-buffer (`MAX_SKIDS = 260`), ditambah FOV kick, motion blur, dan shake halus. |
@@ -58,6 +61,8 @@ Batasan produk yang **tidak boleh dilanggar**:
    - `simDt = dt * timeScale` (`0.24` saat Slow-Mo aktif, `1.0` normal) menggerakkan fisika kendaraan, pejalan kaki, lalu lintas, prop, hujan (`uSimTime`), riak genangan, asap, semprotan air, dan usia bekas ban.
    - Real `dt` menggerakkan `FollowCamera`, interpolasi `timeScale`, FOV kick, shake, dan timer toast agar kamera tetap meluncur mulus mengelilingi tetesan hujan yang membeku.
 
+4. **Hemat gambar**: kamera utama melihat layer 0 dan 1, cermin genangan hanya layer 0, dan pantulan diperbarui tiap dua frame. Mesh baru yang bergerak dan berulang masuk grup `traffic`/`crowd`/`physicsProps` sebelum `InstancedView` dibuat.
+
 ## 4. Tumpukan Layer Y & `renderOrder` (Anti Z-Fighting)
 | Lapisan | Elevasi Y (m) | `renderOrder` |
 |---|---|---|
@@ -80,13 +85,13 @@ Batasan produk yang **tidak boleh dilanggar**:
 ## 5. Build, Pengujian & QA Hook
 - **Install & Build**: `npm ci` lalu `npm run build` (`tsc --noEmit && vite build`). Wajib exit code `0` tanpa error TypeScript maupun Vite.
 - **Tes bermain otomatis**: `npm run build && npm test` memainkan hasil build di browser tanpa layar. `npm test -- road car` untuk skenario tertentu, `--shots` untuk gambar di `tests/shots/`.
-  - Skenario (`tests/play.cjs`): `foot` (joystick dan kamera), `bump` (tidak menembus mobil), `car` (gas sambil geser, FOV), `road` (aspal tidak berkedip), `hud` (tombol muat, tombol `N`), `weather` (hujan/salju/cerah, belokan melebar di salju), `ride` (keliling otomatis, ganti suasana, ambil alih), `tires` (beban pindah antar ban).
+  - Skenario (`tests/play.cjs`): `foot` (joystick dan kamera), `bump` (tidak menembus mobil), `car` (gas sambil geser, FOV), `road` (aspal tidak berkedip), `hud` (tombol muat, tombol `N`), `weather` (hujan/salju/cerah, belokan melebar di salju), `ride` (keliling otomatis, ganti suasana, ambil alih), `tires` (beban pindah antar ban), `light` (draw call, culling tanpa piksel hilang, ketajaman otomatis).
   - Butuh Playwright. Di Claude Code cloud sudah ada. Di tempat lain: `npm i --no-save playwright && npx playwright install chromium`.
   - FPS di browser uji tidak mewakili HP, karena berjalan tanpa GPU.
 - **Dev Server**: `npx vite --port 4173 --host 127.0.0.1`
 - **Hook QA Global** (`window.__KOTA_KENZO__`):
   - `isReady()`, `startGame()`, `getState()` (mencakup `mode`, `timeOfDay`, `quality`, `raining`, `slowMo`, `timeScale`, `musicEnabled`, `driftAmount`, `fps`, `fov`, `chunks`, `crowdCount`, `physicsProps`, `playerStridePhase`, `drawCalls`, `triangles`, `vehicles`).
-  - `setTimeOfDay(mode)`, `setQuality(q)`, `setRain(active)`, `setWeather('rain'|'snow'|'clear')`, `toggleRide()`, `skipRideTo(0..1)`, `setSlowMo(active)`, `setMusic(active)`.
+  - `setTimeOfDay(mode)`, `setQuality(q)`, `setRain(active)`, `setWeather('rain'|'snow'|'clear')`, `toggleRide()`, `skipRideTo(0..1)`, `setAutoSharpness(on)`, `setCulling(on)`, `cullingError()` (harus 0), `setSlowMo(active)`, `setMusic(active)`.
   - `setCameraPose(pos, look)`, `enterVehicleById(id)`, `exitCurrentVehicle()`, `teleportPlayer(x, z, heading)`, `driveActiveVehicle(x, z, heading, speed)`.
 
 ## 6. Checklist Verifikasi Visual

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createOcclusionCuller } from './occlusion';
+import { hideFromMirror, InstancedView, ViewCone } from './drawSaver';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSurabayaMaterials } from './facades';
 import { createSurabayaLandmarks } from './landmarks';
@@ -76,7 +78,9 @@ export interface SurabayaWorld {
     vehiclePos?: THREE.Vector3 | null,
     vehicleSpeed?: number
   ) => void;
-  getChunkStats: () => { near: number; far: number; total: number };
+  cull: (camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) => void;
+  setCulling: (on: boolean) => void;
+  getChunkStats: () => { near: number; far: number; hidden: number; total: number };
 }
 
 interface GeomBucket {
@@ -697,7 +701,7 @@ export function buildSurabayaWorld(
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(130, 0, 790);
   ground.receiveShadow = true;
-  group.add(ground);
+  group.add(hideFromMirror(ground));
 
   // Static merged parks & waters (very small count: 29 parks, 5 waters -> 2 draw calls!)
   const parkBucket = makeBucket(false);
@@ -706,7 +710,7 @@ export function buildSurabayaWorld(
   if (parkGeo) {
     const parkMesh = new THREE.Mesh(parkGeo, mats.parkGrass);
     parkMesh.receiveShadow = true;
-    group.add(parkMesh);
+    group.add(hideFromMirror(parkMesh));
   }
 
   const waterBucket = makeBucket(false);
@@ -714,7 +718,7 @@ export function buildSurabayaWorld(
   const waterGeo = bucketToGeometry(waterBucket);
   if (waterGeo) {
     const waterMesh = new THREE.Mesh(waterGeo, mats.water);
-    group.add(waterMesh);
+    group.add(hideFromMirror(waterMesh));
   }
 
   // Recognizable Surabaya Landmarks (Tugu Pahlawan + Museum 10 Nov + Gedung Siola + Hotel Majapahit + Halte Surabaya)
@@ -724,20 +728,23 @@ export function buildSurabayaWorld(
   // Intersections (zebra crossings, animated traffic lights) & gentle kid-friendly NPC traffic
   const traffic = createSurabayaTraffic();
   group.add(traffic.group);
+  const trafficView = new InstancedView(traffic.group, 380);
 
   // Sidewalk pedestrian crowd simulation (zero-foot-slide mocap gait)
   const crowd = createSurabayaCrowd(mapData, resolveCircle);
   crowd.setQuality(initialQuality);
   group.add(crowd.group);
+  const crowdView = new InstancedView(crowd.group, 200);
 
   // Kid-friendly 3D rigid body street props (wooden crates, delivery boxes, cones, signs, bins, park balls)
   const physicsProps = createPhysicsPropsSystem(resolveCircle);
   group.add(physicsProps.group);
+  const propsView = new InstancedView(physicsProps.group, 180, false);
 
   // Golden-hour volumetric sunbeams & drifting sunlit dust motes
   const sunVolumetrics = buildSunVolumetrics(SUN_DIR);
   sunVolumetrics.setQuality(initialQuality);
-  group.add(sunVolumetrics.group);
+  group.add(hideFromMirror(sunVolumetrics.group));
 
   // Shared night volumetric cone & ground-pool assets for street lamps in near chunks
   const lampVolAssets = createChunkLampVolumetricAssets();
@@ -829,6 +836,26 @@ export function buildSurabayaWorld(
     }
     getChunk(Math.floor(sx / n / CHUNK_SIZE), Math.floor(sz / n / CHUNK_SIZE)).buildings.push(b);
   }
+
+  // Blocks hidden behind other buildings are not drawn
+  const chunkList = [...chunks.values()];
+  const occlusion = createOcclusionCuller(
+    mapData.meta.bounds,
+    mapData.buildings.filter((b) => {
+      const n = b.p.length / 2;
+      const sum = (o: number) => b.p.reduce((t, v, i) => (i % 2 === o ? t + v : t), 0) / n;
+      return !isLandmarkFootprint(sum(0), sum(1));
+    }),
+    chunkList.length
+  );
+  chunkList.forEach((c, i) => {
+    for (const b of c.buildings) occlusion.addBlock(i, b.p, b.h + 5);
+    // Lamps and trees stand beside the larger streets
+    for (const r of c.roads) occlusion.addStrip(i, r.p, r.w / 2 + 6, r.t <= 1 ? 8 : 0.5);
+  });
+  const viewCone = new ViewCone();
+  let cullingOn = true;
+  let hiddenChunks = 0;
 
   // Reusable small geometries for chunk instanced trees & lamps
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.8, 7);
@@ -1032,30 +1059,30 @@ export function buildSurabayaWorld(
 
     const swGeo = bucketToGeometry(sidewalkBucket);
     if (swGeo) {
-      const m = new THREE.Mesh(swGeo, mats.sidewalk);
+      const m = hideFromMirror(new THREE.Mesh(swGeo, mats.sidewalk));
       m.receiveShadow = true;
       cg.add(m);
     }
     const tcGeo = bucketToGeometry(tactileBucket);
     if (tcGeo) {
-      const m = new THREE.Mesh(tcGeo, mats.guidingBlock);
+      const m = hideFromMirror(new THREE.Mesh(tcGeo, mats.guidingBlock));
       m.receiveShadow = true;
       cg.add(m);
     }
     const rdGeo = bucketToGeometry(roadBucket);
     if (rdGeo) {
-      const m = new THREE.Mesh(rdGeo, mats.asphalt);
+      const m = hideFromMirror(new THREE.Mesh(rdGeo, mats.asphalt));
       m.receiveShadow = true;
       cg.add(m);
     }
     const lnGeo = bucketToGeometry(laneBucket);
     if (lnGeo) {
-      cg.add(new THREE.Mesh(lnGeo, mats.laneMarking));
+      cg.add(hideFromMirror(new THREE.Mesh(lnGeo, mats.laneMarking)));
     }
 
     // Single-draw-call merged ground decals (cracks, tar patches, stains, manholes, drains, gum, leaves)
     const decalMesh = buildChunkDecals(c.roads, treePositions, isTuguChunk, currentQuality === 'low');
-    if (decalMesh) cg.add(decalMesh);
+    if (decalMesh) cg.add(hideFromMirror(decalMesh));
 
     wallBuckets.forEach((wb, idx) => {
       const g = bucketToGeometry(wb);
@@ -1068,7 +1095,7 @@ export function buildSurabayaWorld(
     });
     const rfGeo = bucketToGeometry(detail.roof);
     if (rfGeo) {
-      const m = new THREE.Mesh(rfGeo, mats.roof);
+      const m = hideFromMirror(new THREE.Mesh(rfGeo, mats.roof));
       m.receiveShadow = true;
       cg.add(m);
     }
@@ -1112,7 +1139,7 @@ export function buildSurabayaWorld(
     if (cablePts.length > 0) {
       const cGeo = new THREE.BufferGeometry();
       cGeo.setAttribute('position', new THREE.Float32BufferAttribute(cablePts, 3));
-      cg.add(new THREE.LineSegments(cGeo, cableMat));
+      cg.add(hideFromMirror(new THREE.LineSegments(cGeo, cableMat)));
     }
     if (stringBulbPts.length > 0) {
       const bGeo = new THREE.BufferGeometry();
@@ -1133,7 +1160,7 @@ export function buildSurabayaWorld(
         inst.setMatrixAt(i, d.matrix);
       });
       inst.instanceMatrix.needsUpdate = true;
-      cg.add(inst);
+      cg.add(hideFromMirror(inst));
     }
     if (detail.waterTanksBlue.length > 0) {
       const inst = new THREE.InstancedMesh(tankGeo, mats.waterTankBlue, detail.waterTanksBlue.length);
@@ -1142,7 +1169,7 @@ export function buildSurabayaWorld(
         d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.setScalar(1); d.updateMatrix();
         inst.setMatrixAt(i, d.matrix);
       });
-      cg.add(inst);
+      cg.add(hideFromMirror(inst));
     }
     if (detail.waterTanksOrange.length > 0) {
       const inst = new THREE.InstancedMesh(tankGeo, mats.waterTankOrange, detail.waterTanksOrange.length);
@@ -1151,7 +1178,7 @@ export function buildSurabayaWorld(
         d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.setScalar(1); d.updateMatrix();
         inst.setMatrixAt(i, d.matrix);
       });
-      cg.add(inst);
+      cg.add(hideFromMirror(inst));
     }
 
     // Instanced trees for this chunk (2 draw calls)
@@ -1190,7 +1217,7 @@ export function buildSurabayaWorld(
       const lampVol = buildChunkLampVolumetrics(lampPositions, lampVolAssets);
       lampVol.visible = currentTimeMode === 'night' && currentQuality !== 'low';
       chunkLampVols.push(lampVol);
-      cg.add(lampVol);
+      cg.add(hideFromMirror(lampVol));
     }
 
     return cg;
@@ -1211,7 +1238,7 @@ export function buildSurabayaWorld(
       if (r.t <= 1) appendRibbon(roadBucket, r.p, r.w, 0.032, 0.1, false);
     }
     const rg = bucketToGeometry(roadBucket);
-    if (rg) cg.add(new THREE.Mesh(rg, mats.asphalt));
+    if (rg) cg.add(hideFromMirror(new THREE.Mesh(rg, mats.asphalt)));
     return cg;
   };
 
@@ -1303,6 +1330,36 @@ export function buildSurabayaWorld(
       }
       c.state = targetState;
     }
+  };
+
+  // Shadows may fall into the picture from a block that is itself hidden
+  const throwsShadow = (c: ChunkData, sun: THREE.Vector3, target: THREE.Vector3) => {
+    for (const t of [0, 0.5, 1]) {
+      const x = target.x + (sun.x - target.x) * t, z = target.z + (sun.z - target.z) * t;
+      const dx = Math.max(0, Math.abs(x - c.centerX) - CHUNK_SIZE / 2 - 20);
+      const dz = Math.max(0, Math.abs(z - c.centerZ) - CHUNK_SIZE / 2 - 20);
+      if (Math.hypot(dx, dz) < 76) return true;
+    }
+    return false;
+  };
+
+  // Call after the camera has its final place for this frame
+  const cull = (camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) => {
+    viewCone.set(camera);
+    trafficView.sync(viewCone);
+    crowdView.sync(viewCone);
+    propsView.sync(viewCone);
+    occlusion.update(camera.position.x, camera.position.y, camera.position.z);
+    hiddenChunks = 0;
+    chunkList.forEach((c, i) => {
+      const g = c.state === 'near' ? c.nearGroup : c.state === 'far' ? c.farGroup : null;
+      if (!g) return;
+      g.visible =
+        !cullingOn ||
+        occlusion.isVisible(i) ||
+        (c.state === 'near' && throwsShadow(c, sun.position, sun.target.position));
+      if (!g.visible) hiddenChunks++;
+    });
   };
 
   // Pre-warm chunks around spawn (Tugu Pahlawan / Jl. Pahlawan)
@@ -1409,8 +1466,12 @@ export function buildSurabayaWorld(
         }
       }
     },
+    cull,
+    setCulling(on: boolean) {
+      cullingOn = on;
+    },
     getChunkStats() {
-      return { near: nearCount, far: farCount, total: chunks.size };
+      return { near: nearCount, far: farCount, hidden: hiddenChunks, total: chunks.size };
     },
   };
 }

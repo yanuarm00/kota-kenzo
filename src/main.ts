@@ -7,6 +7,8 @@ import { GameControls } from './controls';
 import { FollowCamera } from './camera';
 import { DriveFeel } from './driveFeel';
 import { createSnowSystem, installSnowCover, keepSnowOff } from './snow';
+import { AutoSharpness } from './autoSharpness';
+import { hideFromMirror, mergeSiblings, NO_MIRROR_LAYER } from './drawSaver';
 import { EndlessRide } from './endlessRide';
 import { RIDE_LENGTH } from './rideRoute';
 import { SurabayaMinimap } from './minimap';
@@ -35,13 +37,14 @@ const skyDome = createSkyDome();
 skyDome.mesh.scale.setScalar(4.0); // radius 800m for 1.5x2km city
 scene.add(skyDome.mesh);
 const rain = createRainSystem();
-scene.add(rain.mesh);
+scene.add(hideFromMirror(rain.mesh));
 const snow = createSnowSystem();
-scene.add(snow.mesh);
+scene.add(hideFromMirror(snow.mesh));
 const atmosphereFog = installAtmosphereFog(scene);
 scene.fog = new THREE.Fog(SKY.golden.horizon, 95, 560);
 
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.3, 950);
+camera.layers.enable(NO_MIRROR_LAYER);
 const followCam = new FollowCamera(camera);
 const post = createPostProcessing(renderer, scene, camera);
 const driveFeel = new DriveFeel(scene, camera, post.setSpeedBlur);
@@ -129,8 +132,10 @@ const vehicles: ArcadeVehicle[] = [
 ];
 for (const v of vehicles) {
   scene.add(v.root);
+  mergeSiblings(v.root);
   keepSnowOff(v.root);
 }
+mergeSiblings(player.root);
 keepSnowOff(player.root);
 
 
@@ -175,6 +180,7 @@ let manualQualityLocked = false;
 let fpsFrames = 0;
 let fpsAccum = 0;
 let measuredFps = 60;
+const autoSharpness = new AutoSharpness((scale) => post.setSharpness(scale));
 let lowFpsStreak = 0;
 let frameCount = 0;
 
@@ -593,7 +599,8 @@ let simElapsed = 0;
 
 function tick(now: number) {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const realDt = (now - lastTime) / 1000;
+  const dt = Math.min(0.05, realDt);
   lastTime = now;
   elapsed += dt;
   frameCount++;
@@ -604,6 +611,7 @@ function tick(now: number) {
     return;
   }
 
+  if (started) autoSharpness.update(realDt);
   fpsFrames++;
   fpsAccum += dt;
   if (fpsAccum >= 1.0) {
@@ -611,10 +619,11 @@ function tick(now: number) {
     fpsFrames = 0;
     fpsAccum = 0;
     if (started && !manualQualityLocked && elapsed > 4) {
-      if (measuredFps < 28 && currentQuality !== 'low') {
+      if (measuredFps < 28 && currentQuality !== 'low' && autoSharpness.exhausted) {
         lowFpsStreak++;
         if (lowFpsStreak >= 3) {
           applyQuality(currentQuality === 'high' ? 'medium' : 'low', false);
+          autoSharpness.set(1);
           lowFpsStreak = 0;
         }
       } else {
@@ -907,6 +916,7 @@ function tick(now: number) {
     playerFill.position.lerp(camera.position, 0.35);
     playerFill.position.y += 1.4;
   }
+  world.cull(camera, sun);
   post.update(elapsed);
   post.render();
   ride.restoreFog(scene);
@@ -967,6 +977,7 @@ requestAnimationFrame(tick);
       musicEnabled,
       driftAmount: Number((activeVehicle ? activeVehicle.driftAmount : 0).toFixed(2)),
       fps: measuredFps,
+      sharpness: autoSharpness.scale,
       fov: Number(camera.fov.toFixed(1)),
       chunks: world ? world.getChunkStats() : null,
       crowdCount: world ? world.crowd.getActiveCount() : 0,
@@ -1000,6 +1011,32 @@ requestAnimationFrame(tick);
   },
   setWeather(next: Weather) {
     applyWeather(next, false);
+  },
+  setAutoSharpness(on: boolean) {
+    autoSharpness.enabled = on;
+    autoSharpness.set(1);
+  },
+  // Share of the picture that changes when hidden blocks are drawn after all; must stay 0
+  cullingError() {
+    if (!world) return 1;
+    const gl = renderer.getContext();
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const shoot = (on: boolean) => {
+      world!.setCulling(on);
+      world!.cull(camera, sun);
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      const px = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px;
+    };
+    const a = shoot(true), b = shoot(false);
+    world.setCulling(true);
+    let bad = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) bad++;
+    }
+    return bad / (w * h);
   },
   toggleRide() {
     toggleRide();

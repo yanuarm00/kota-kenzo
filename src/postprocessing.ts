@@ -15,6 +15,7 @@ export interface PostProcessingPipeline {
   setTimeOfDay: (mode: TimeOfDay) => void;
   setNightMode: (isNight: boolean) => void;
   setQuality: (quality: GraphicsQuality) => void;
+  setSharpness: (scale: number) => void;
   resize: (width: number, height: number) => void;
   setSpeedBlur: (amount: number) => void;
   update: (elapsed: number) => void;
@@ -355,6 +356,17 @@ export function createPostProcessing(
 
   applySettings();
 
+  let sharpness = 1;
+  const applyResolution = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const cap = quality === 'low' ? 1.0 : quality === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, 1.75);
+    const ratio = cap * sharpness;
+    renderer.setPixelRatio(ratio);
+    composer.setPixelRatio(ratio);
+    composer.setSize(lastW, lastH);
+    applySettings();
+  };
+
   const setTimeOfDay = (nextMode: TimeOfDay) => {
     mode = nextMode;
     dofPass.setTimeOfDay(nextMode);
@@ -369,13 +381,13 @@ export function createPostProcessing(
     },
     setQuality(q: GraphicsQuality) {
       quality = q;
-      const dpr = window.devicePixelRatio || 1;
-      const cappedDpr = q === 'low' ? 1.0 : q === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, 1.75);
-      renderer.setPixelRatio(cappedDpr);
-      composer.setPixelRatio(cappedDpr);
-      composer.setSize(lastW, lastH);
       dofPass.enabled = q !== 'low';
-      applySettings();
+      applyResolution();
+    },
+    // 1 = full sharpness of this quality level
+    setSharpness(scale: number) {
+      sharpness = scale;
+      applyResolution();
     },
     resize(width: number, height: number) {
       lastW = width;

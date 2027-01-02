@@ -382,6 +382,16 @@ export function createWetRoadReflection(mapData?: SurabayaMapData): WetRoadRefle
     multisample: 0,
   });
   reflector.rotation.x = -Math.PI / 2;
+
+  // Every second frame is enough for a blurred, rippling puddle. The old picture keeps its own
+  // projection, so it stays in place while the camera moves on.
+  const renderMirror = reflector.onBeforeRender;
+  let mirrorAge = Infinity;
+  reflector.onBeforeRender = (...args) => {
+    if (++mirrorAge < 2) return;
+    mirrorAge = 0;
+    renderMirror.apply(reflector, args);
+  };
   reflector.renderOrder = 2;
 
   const mat = reflector.material as THREE.ShaderMaterial;
@@ -485,6 +495,7 @@ export function createWetRoadReflection(mapData?: SurabayaMapData): WetRoadRefle
       quality = q;
       const res = q === 'high' ? 512 : 256;
       reflector.getRenderTarget().setSize(res, res);
+      mirrorAge = Infinity;
       syncVisibility();
     },
     setCenter(x: number, z: number) {
